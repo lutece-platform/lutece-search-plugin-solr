@@ -212,6 +212,20 @@ public class SolrIndexingTask
     }
 
     /**
+     * Tells whether the indexing lock is held by the manual run of this instance.
+     *
+     * @param lock
+     *            the lock row
+     * @return true if the owner token of the lock is the one of the current manual run
+     */
+    public boolean isOwner( SolrIndexingLock lock )
+    {
+        SolrIndexingRun run = _run;
+
+        return run != null && lock != null && run.getToken( ).equals( lock.getOwnerToken( ) );
+    }
+
+    /**
      * @return true while a manual indexing is reserved or running on this instance
      */
     public boolean isRunning( )

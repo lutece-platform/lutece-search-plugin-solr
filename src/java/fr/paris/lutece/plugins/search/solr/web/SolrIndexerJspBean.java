@@ -76,6 +76,12 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     private static final String MARK_RUNNING = "running";
     private static final String MARK_COMMAND = "command";
     private static final String MARK_INDEXERS_LIST = "indexers_list";
+    private static final String MARK_LOCK_INSTANCE = "lock_instance";
+    private static final String MARK_LOCK_ORIGIN = "lock_origin";
+    private static final String MARK_LOCK_SINCE = "lock_since";
+    private static final String MARK_LOCK_ENDED = "lock_ended";
+    private static final String MARK_LOCK_STATUS = "lock_status";
+    private static final String MARK_LOCK_STALE = "lock_stale";
     private static final String MESSAGE_INDEXING_IN_PROGRESS = "search.solr.indexingLock.message.inProgress";
 
     public static final String JSP_VIEW_INDEXATION = "ViewSearchIndexation.jsp";
@@ -84,14 +90,50 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     @Inject
     private transient SolrIndexingTask _indexingTask;
 
-    private Map<String, Object> getModel( )
+    @Inject
+    private transient SolrIndexingLockService _lockService;
+
+    /**
+     * Builds the model of the indexing screens from the indexing lock shared by the instances of the site, so that any
+     * instance shows the run in progress, wherever it runs: its command, origin, instance, start and the end of its
+     * journal (written at each heartbeat). The journal of a run of this instance is read in memory, fresher and
+     * complete.
+     *
+     * @return the model
+     */
+    Map<String, Object> getModel( )
     {
         Map<String, Object> model = new HashMap<>( );
-        SolrIndexingCommand command = _indexingTask.getCommand( );
+        SolrIndexingLock lock = _indexingTask.getRunningLock( );
+        boolean bHeld = lock != null && lock.isHeld( );
+        boolean bStale = bHeld && _lockService.isExpired( lock );
+        boolean bRunning = ( bHeld && !bStale ) || _indexingTask.isRunning( );
+        String strLogs = null;
 
-        model.put( MARK_LOGS, _indexingTask.getLogs( ) );
-        model.put( MARK_RUNNING, _indexingTask.isRunning( ) );
-        model.put( MARK_COMMAND, ( command != null ) ? command.getName( ) : null );
+        if ( bRunning && _indexingTask.isRunning( ) && ( lock == null || _indexingTask.isOwner( lock ) ) )
+        {
+            strLogs = _indexingTask.getLogs( );
+        }
+        else
+            if ( lock != null )
+            {
+                strLogs = lock.getLogTail( );
+            }
+
+        model.put( MARK_LOGS, strLogs );
+        model.put( MARK_RUNNING, bRunning );
+        model.put( MARK_COMMAND, ( lock != null ) ? lock.getCommand( ) : null );
+        if ( lock != null && lock.getOwnerInstance( ) != null )
+        {
+            Locale locale = ( getLocale( ) != null ) ? getLocale( ) : Locale.getDefault( );
+            model.put( MARK_LOCK_INSTANCE, lock.getOwnerInstance( ) );
+            model.put( MARK_LOCK_ORIGIN, I18nService.getLocalizedString( SolrIndexingOrigin.getLabelKey( lock.getOrigin( ) ), locale ) );
+            model.put( MARK_LOCK_SINCE, SolrIndexingLockService.formatDate( lock.getStartedAt( ) ) );
+            model.put( MARK_LOCK_ENDED, bHeld ? "" : SolrIndexingLockService.formatDate( lock.getEndedAt( ) ) );
+            model.put( MARK_LOCK_STATUS, bHeld ? "" : lock.getLastStatus( ) );
+        }
+        model.put( MARK_LOCK_STALE, bStale );
+
         return model;
     }
 

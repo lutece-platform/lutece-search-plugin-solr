@@ -82,6 +82,7 @@ public class SolrTemplatesRenderTest
             + "<#macro pageContainer rest...><#nested></#macro><#macro pageColumn rest...><#nested></#macro>"
             + "<#macro pageHeader title='' rest...><h1>${title}</h1><#nested></#macro>"
             + "<#macro p rest...><p><#nested></p></#macro><#macro icon rest...></#macro>"
+            + "<#macro button rest...></#macro><#macro checkBox rest...></#macro>"
             + "<#function safeUrl url fallback='#'><#if url?matches( '(?i)^\\\\s*(https?:|/|[^:/?#]*([/?#]|$)).*', 's' )><#return url /></#if><#return fallback /></#function>";
 
     private static final String HOSTILE_QUERY = "l'école & <script>alert(1)</script>\"x";
@@ -350,6 +351,31 @@ public class SolrTemplatesRenderTest
 
         assertFalse( strHtml.contains( "<script>alert(9)" ), strHtml );
         assertTrue( strHtml.contains( "Adding PAGE #12 - &lt;script&gt;alert(9)&lt;/script&gt;" ), strHtml );
+    }
+
+    /**
+     * The run in progress on another instance: its instance, origin and start, and the end of its journal, escaped.
+     *
+     * @throws Exception
+     *             if the rendering fails
+     */
+    @Test
+    public void testIndexingInProgressOnAnotherInstance( ) throws Exception
+    {
+        Map<String, Object> model = new HashMap<>( );
+        model.put( "command", "total" );
+        model.put( "running", Boolean.TRUE );
+        model.put( "logs", "Adding PAGE #12 - <script>alert(10)</script>" );
+        model.put( "lock_instance", "node-2 (abcdef12)" );
+        model.put( "lock_origin", "le démon d'indexation" );
+        model.put( "lock_since", "2026-12-17 10:00:00" );
+        model.put( "lock_stale", Boolean.FALSE );
+
+        String strHtml = render( TEMPLATE_LOGS, model );
+
+        assertTrue( strHtml.contains( "le démon d&#39;indexation &middot; node-2 (abcdef12) &middot;" ), strHtml );
+        assertTrue( strHtml.contains( "2026-12-17 10:00:00" ), strHtml );
+        assertTrue( strHtml.contains( "<pre>Adding PAGE #12 - &lt;script&gt;alert(10)&lt;/script&gt;</pre>" ), strHtml );
     }
 
     /**

@@ -56,6 +56,10 @@ http://dev.lutece.paris.fr/svn/lutece/portal/trunk/plugins/technical/plugin-solr
 				suivante ; une exécution qui trouve son verrou repris écrit une ERROR et s'arrête. L'instance est affichée par son
 				nom d'hôte et un identifiant tiré à son démarrage. La ligne du verrou garde aussi la dernière exécution : instance,
 				origine, commande, heures, statut et fin de son journal.</p>
+				<p>Les écrans d'indexation de toutes les instances lisent cette ligne : tant qu'une exécution détient le verrou,
+				n'importe quelle instance affiche l'exécution en cours (origine, instance, début) et la fin de son journal, écrite
+				à chaque battement ; ensuite, la dernière exécution et son statut. Un verrou non renouvelé depuis plus longtemps
+				que le bail est signalé comme abandonné.</p>
 				<p>Propriétés (<code>search-solr.properties</code>) : <code>solr.indexing.lock.lease.seconds</code> (300) et
 				<code>solr.indexing.lock.heartbeat.seconds</code> (30). Les heures sont celles des instances : leurs horloges
 				doivent être synchronisées (NTP).</p>

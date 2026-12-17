@@ -5,12 +5,16 @@
   <#if command?has_content>
     <#if running?? && running>
       <@p><@icon style='refresh badge-blink'/> #i18n{search.solr.adminFeature.operationInProgress}</@p>
+      <#if lock_instance?has_content><@p>#i18n{search.solr.indexingLock.labelRunningOn} ${lock_origin!} &middot; ${lock_instance} &middot; #i18n{search.solr.indexingLock.labelSince} ${lock_since!}</@p></#if>
+      <#if logs?has_content><pre>${logs}</pre></#if>
 <@p>
   <@button type='button' buttonIcon='refresh' title='#i18n{portal.util.labelRefresh}' params={ 'data-solr-action': 'reload' } color='primary' />
 </@p>
 <@checkBox name='solr_auto_refresh' id='solr_auto_refresh' labelKey='#i18n{search.solr.adminFeature.autoRefresh}' value='true' />
     <#else>
       <@p><#if ( command! ) = "del">#i18n{search.solr.adminFeature.buttonDoDel}<#elseif ( command! ) = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif ( command! ) = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command!}</#if> ...</@p>
+      <#if lock_instance?has_content><@p>#i18n{search.solr.indexingLock.labelLastRun} ${lock_origin!} &middot; ${lock_instance} &middot; ${lock_since!} - ${lock_ended!} &middot; ${lock_status!}</@p></#if>
+      <#if lock_stale?? && lock_stale><@p>#i18n{search.solr.indexingLock.labelStale}</@p></#if>
       <pre>${logs!}</pre>
     </#if>
   </#if>

@@ -183,4 +183,26 @@ public class SolrIndexingLockServiceTest extends LuteceTestCase
         assertEquals( daemon.getToken( ), _service.getLock( ).getOwnerToken( ) );
         assertNull( SolrIndexerService.getSbLogs( ), "no journal outside of a run" );
     }
+
+    @Test
+    public void testHeartbeatWritesTheEndOfTheJournalForTheOtherInstances( )
+    {
+        SolrIndexingRun run = _service.tryAcquire( SolrIndexingOrigin.DAEMON, SolrIndexingCommand.TOTAL );
+        run.getJournal( ).append( "Indexer : SolrPageIndexer\r\n" );
+        run.setLastHeartbeat( 0 );
+        assertTrue( _service.heartbeat( run ) );
+        assertEquals( "Indexer : SolrPageIndexer\r\n", _service.getLock( ).getLogTail( ) );
+
+        StringBuilder sbLong = new StringBuilder( );
+        for ( int i = 0; i < 1000; i++ )
+        {
+            sbLong.append( "line " ).append( i ).append( '\n' );
+        }
+        run.getJournal( ).append( sbLong );
+        run.setLastHeartbeat( 0 );
+        assertTrue( _service.heartbeat( run ) );
+        String strTail = _service.getLock( ).getLogTail( );
+        assertEquals( SolrIndexingLockService.LOG_TAIL_LENGTH, strTail.length( ), "bounded" );
+        assertTrue( strTail.endsWith( "line 999\n" ), "the end of the journal is kept" );
+    }
 }

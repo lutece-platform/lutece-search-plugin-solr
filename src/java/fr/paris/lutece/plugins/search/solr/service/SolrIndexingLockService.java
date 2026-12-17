@@ -166,8 +166,9 @@ public class SolrIndexingLockService
     }
 
     /**
-     * Renews the lease of a run when the heartbeat interval has elapsed since the last one. A run that finds the lock
-     * held by another run is marked as lost and logged as an error: it must stop at its next safe point.
+     * Renews the lease of a run when the heartbeat interval has elapsed since the last one, and writes the end of its
+     * journal in the lock row: the progress page of every instance reads it. A run that finds the lock held by another
+     * run is marked as lost and logged as an error: it must stop at its next safe point.
      *
      * @param run
      *            the run
@@ -190,7 +191,7 @@ public class SolrIndexingLockService
             return true;
         }
         run.setLastHeartbeat( lNow );
-        if ( !SolrIndexingLockHome.heartbeat( LOCK_NAME, run.getToken( ), lNow, null, plugin( ) ) )
+        if ( !SolrIndexingLockHome.heartbeat( LOCK_NAME, run.getToken( ), lNow, run.getJournalTail( LOG_TAIL_LENGTH ), plugin( ) ) )
         {
             run.markLost( );
             AppLogService.error( "The solr indexing lock of the {} command {} started on {} is held by another run: its lease expired. This run stops.",

@@ -34,12 +34,14 @@
 package fr.paris.lutece.plugins.search.solr.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +104,9 @@ public class SolrIndexerJspBeanTest extends LuteceTestCase
         Field field = SolrIndexerJspBean.class.getDeclaredField( "_indexingTask" );
         field.setAccessible( true );
         field.set( bean, task );
+        Field service = SolrIndexerJspBean.class.getDeclaredField( "_lockService" );
+        service.setAccessible( true );
+        service.set( bean, CDI.current( ).select( SolrIndexingLockService.class ).get( ) );
         return bean;
     }
 
@@ -146,8 +151,7 @@ public class SolrIndexerJspBeanTest extends LuteceTestCase
         assertEquals( SolrIndexerJspBean.JSP_VIEW_INDEXATION, strUrl );
     }
 
-    @Test
-    public void testRefusedWithAMessageWhileTheDaemonRuns( ) throws Exception
+    private static void daemonOfNode2( long lStartedAt )
     {
         SolrIndexingLock daemon = new SolrIndexingLock( );
         daemon.setLockName( SolrIndexingLockService.LOCK_NAME );
@@ -155,8 +159,47 @@ public class SolrIndexerJspBeanTest extends LuteceTestCase
         daemon.setOwnerInstance( "node-2 (abcdef12)" );
         daemon.setOrigin( SolrIndexingOrigin.DAEMON.getName( ) );
         daemon.setCommand( SolrIndexingCommand.INCREMENTAL.getName( ) );
-        daemon.setStartedAt( System.currentTimeMillis( ) );
-        assertTrue( SolrIndexingLockHome.acquire( daemon, 0, PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) ) );
+        daemon.setStartedAt( lStartedAt );
+        assertTrue( SolrIndexingLockHome.acquire( daemon, Long.MAX_VALUE, PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) ) );
+    }
+
+    @Test
+    public void testProgressOfARunOnAnotherInstance( ) throws Exception
+    {
+        daemonOfNode2( System.currentTimeMillis( ) );
+        SolrIndexingLockHome.heartbeat( SolrIndexingLockService.LOCK_NAME, "daemon-of-node-2", System.currentTimeMillis( ), "Adding PAGE #12 - Home\r\n",
+                PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) );
+
+        Map<String, Object> model = bean( new RecordingTask( ) ).getModel( );
+
+        assertEquals( Boolean.TRUE, model.get( "running" ), "this instance runs nothing, the other one does" );
+        assertEquals( "incremental", model.get( "command" ) );
+        assertEquals( "node-2 (abcdef12)", model.get( "lock_instance" ) );
+        assertEquals( "Adding PAGE #12 - Home\r\n", model.get( "logs" ) );
+        assertEquals( Boolean.FALSE, model.get( "lock_stale" ) );
+    }
+
+    @Test
+    public void testLastRunAndAbandonedRunOfAnotherInstance( ) throws Exception
+    {
+        daemonOfNode2( 1_000L );
+        Map<String, Object> model = bean( new RecordingTask( ) ).getModel( );
+        assertEquals( Boolean.FALSE, model.get( "running" ), "no heartbeat for longer than the lease" );
+        assertEquals( Boolean.TRUE, model.get( "lock_stale" ) );
+
+        SolrIndexingLockHome.release( SolrIndexingLockService.LOCK_NAME, "daemon-of-node-2", 2_000L, "OK", "Duration of the treatment : 1000 milliseconds",
+                PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) );
+        model = bean( new RecordingTask( ) ).getModel( );
+        assertEquals( Boolean.FALSE, model.get( "running" ) );
+        assertEquals( Boolean.FALSE, model.get( "lock_stale" ) );
+        assertEquals( "OK", model.get( "lock_status" ) );
+        assertEquals( "Duration of the treatment : 1000 milliseconds", model.get( "logs" ) );
+    }
+
+    @Test
+    public void testRefusedWithAMessageWhileTheDaemonRuns( ) throws Exception
+    {
+        daemonOfNode2( System.currentTimeMillis( ) );
         RecordingTask task = new RecordingTask( );
 
         String strUrl = bean( task ).doIndexing( request( "POST", true ) );

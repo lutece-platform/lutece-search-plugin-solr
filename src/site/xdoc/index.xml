@@ -45,6 +45,9 @@
 				lease (an instance stopped during a run) is taken over by the next run; a run that finds its lock taken over
 				logs an ERROR and stops. The instance is shown as its host name and an identifier drawn at its start. The
 				lock row also keeps the last run: instance, origin, command, times, status and the end of its logs.</p>
+				<p>The indexing screens of every instance read this row: while a run holds the lock, any instance shows the
+				run in progress (origin, instance, start) and the end of its journal, written at each heartbeat; afterwards,
+				the last run with its status. A lock not renewed for longer than the lease is shown as abandoned.</p>
 				<p>Properties (<code>search-solr.properties</code>): <code>solr.indexing.lock.lease.seconds</code> (300) and
 				<code>solr.indexing.lock.heartbeat.seconds</code> (30). The times are the clocks of the instances: keep them
 				synchronised (NTP). In the re-indexing JSP above, <code>processDel</code> and <code>processIndexing</code>

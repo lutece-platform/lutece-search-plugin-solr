@@ -40,6 +40,7 @@
     <@pageColumn>
 		<@pageHeader title='#i18n{search.solr.adminFeature.operationInProgress}' />
         <@p><@icon style='gear'/> #i18n{search.solr.adminFeature.operationInProgress} :</@p>
+        <#if lock_instance?has_content><@p>#i18n{search.solr.indexingLock.labelRunningOn} ${lock_origin!} &middot; ${lock_instance} &middot; #i18n{search.solr.indexingLock.labelSince} ${lock_since!}</@p></#if>
         <@p><#if ( command! ) = "del"> #i18n{search.solr.adminFeature.buttonDoDel}<#elseif ( command! ) = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif ( command! ) = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command!}</#if> ...</@p>
         <pre>${logs!}</pre>
 <@p>
