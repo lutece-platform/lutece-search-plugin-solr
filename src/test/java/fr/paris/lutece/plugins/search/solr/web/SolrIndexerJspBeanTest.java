@@ -35,16 +35,26 @@ package fr.paris.lutece.plugins.search.solr.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLockHome;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockTestUtil;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingOrigin;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingTask;
+import fr.paris.lutece.plugins.search.solr.service.SolrPlugin;
 import fr.paris.lutece.portal.service.admin.AccessDeniedException;
+import fr.paris.lutece.portal.service.plugin.PluginService;
 import fr.paris.lutece.portal.service.security.ISecurityTokenService;
 import fr.paris.lutece.test.LuteceTestCase;
 import fr.paris.lutece.test.mocks.MockHttpServletRequest;
@@ -72,6 +82,18 @@ public class SolrIndexerJspBeanTest extends LuteceTestCase
             _listRun.add( command );
             return "";
         }
+    }
+
+    @BeforeEach
+    public void freeTheLock( )
+    {
+        SolrIndexingLockTestUtil.free( );
+    }
+
+    @AfterEach
+    public void freeTheLockAfter( )
+    {
+        SolrIndexingLockTestUtil.free( );
     }
 
     private static SolrIndexerJspBean bean( RecordingTask task ) throws ReflectiveOperationException
@@ -118,8 +140,28 @@ public class SolrIndexerJspBeanTest extends LuteceTestCase
     {
         RecordingTask task = new RecordingTask( );
 
-        bean( task ).doIndexing( request( "POST", true ) );
+        String strUrl = bean( task ).doIndexing( request( "POST", true ) );
 
         assertEquals( List.of( SolrIndexingCommand.DELETE ), task._listRun );
+        assertEquals( SolrIndexerJspBean.JSP_VIEW_INDEXATION, strUrl );
+    }
+
+    @Test
+    public void testRefusedWithAMessageWhileTheDaemonRuns( ) throws Exception
+    {
+        SolrIndexingLock daemon = new SolrIndexingLock( );
+        daemon.setLockName( SolrIndexingLockService.LOCK_NAME );
+        daemon.setOwnerToken( "daemon-of-node-2" );
+        daemon.setOwnerInstance( "node-2 (abcdef12)" );
+        daemon.setOrigin( SolrIndexingOrigin.DAEMON.getName( ) );
+        daemon.setCommand( SolrIndexingCommand.INCREMENTAL.getName( ) );
+        daemon.setStartedAt( System.currentTimeMillis( ) );
+        assertTrue( SolrIndexingLockHome.acquire( daemon, 0, PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) ) );
+        RecordingTask task = new RecordingTask( );
+
+        String strUrl = bean( task ).doIndexing( request( "POST", true ) );
+
+        assertEquals( List.of( ), task._listRun );
+        assertTrue( strUrl.contains( "AdminMessage.jsp" ), strUrl );
     }
 }

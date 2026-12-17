@@ -33,16 +33,23 @@
  */
 package fr.paris.lutece.plugins.search.solr.web;
 
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingOrigin;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingTask;
 import fr.paris.lutece.portal.service.admin.AccessDeniedException;
+import fr.paris.lutece.portal.service.i18n.I18nService;
+import fr.paris.lutece.portal.service.message.AdminMessage;
+import fr.paris.lutece.portal.service.message.AdminMessageService;
 import fr.paris.lutece.portal.service.security.SecurityTokenService;
 import fr.paris.lutece.portal.service.template.AppTemplateService;
 import fr.paris.lutece.portal.web.admin.PluginAdminPageJspBean;
 import fr.paris.lutece.util.html.HtmlTemplate;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import jakarta.enterprise.context.RequestScoped;
@@ -69,6 +76,7 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     private static final String MARK_RUNNING = "running";
     private static final String MARK_COMMAND = "command";
     private static final String MARK_INDEXERS_LIST = "indexers_list";
+    private static final String MESSAGE_INDEXING_IN_PROGRESS = "search.solr.indexingLock.message.inProgress";
 
     public static final String JSP_VIEW_INDEXATION = "ViewSearchIndexation.jsp";
     private static final String METHOD_POST = "POST";
@@ -124,15 +132,17 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     /**
      * Starts the indexing posted by the request, in the background. The command is read and validated in the request
      * thread: an asynchronous thread can no longer read the request once the redirection is sent. Nothing is started
-     * without a known command or while a manual indexing is running. The form is posted with the security token of the
-     * indexing screen.
+     * without a known command or while an indexing runs on any instance of the site (the indexing daemon or a manual
+     * indexing): the administrator is then told which one, without waiting. The form is posted with the security token
+     * of the indexing screen.
      *
      * @param request
      *            the http request
+     * @return the url to redirect to: the progress page, or the message telling the indexing in progress
      * @throws AccessDeniedException
      *             if the request is not a POST or its security token is invalid
      */
-    public void doIndexing( HttpServletRequest request ) throws AccessDeniedException
+    public String doIndexing( HttpServletRequest request ) throws AccessDeniedException
     {
         if ( !METHOD_POST.equalsIgnoreCase( request.getMethod( ) ) || !getSecurityTokenService( ).validate( request, TEMPLATE_MANAGE_INDEXER ) )
         {
@@ -150,7 +160,23 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
             {
                 _indexingTask.abort( e );
             }
+            return JSP_VIEW_INDEXATION;
         }
+        if ( command != null )
+        {
+            SolrIndexingLock lock = _indexingTask.getRunningLock( );
+            if ( lock != null && lock.isHeld( ) )
+            {
+                Locale locale = ( getLocale( ) != null ) ? getLocale( ) : request.getLocale( );
+                Object [ ] args = {
+                        I18nService.getLocalizedString( SolrIndexingOrigin.getLabelKey( lock.getOrigin( ) ), locale ), lock.getCommand( ), lock.getOwnerInstance( ),
+                        SolrIndexingLockService.formatDate( lock.getStartedAt( ) )
+                };
+                return AdminMessageService.getMessageUrl( request, MESSAGE_INDEXING_IN_PROGRESS, args, AdminMessage.TYPE_STOP );
+            }
+        }
+
+        return JSP_VIEW_INDEXATION;
     }
 
 }

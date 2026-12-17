@@ -40,6 +40,27 @@ http://dev.lutece.paris.fr/svn/lutece/portal/trunk/plugins/technical/plugin-solr
             </p>
 			</subsection>
 
+			<subsection name="Une seule indexation à la fois sur toutes les instances">
+				<p>Le démon d'indexation, l'indexation manuelle du back office et les appels d'autres plugins à
+				<code>SolrIndexerService.processIndexing</code> ou <code>processDel</code> prennent un verrou d'indexation en base
+				(table <code>solr_indexing_lock</code>), partagé par toutes les instances du site. Tant qu'une exécution le détient :</p>
+				<ul>
+					<li>le démon passe son tour (ligne INFO dans les logs) ; les actions incrémentales en attente restent dans
+					<code>solr_indexer_action</code> pour son tour suivant ;</li>
+					<li>l'indexation manuelle est refusée aussitôt avec un message indiquant l'exécution en cours, l'instance et
+					l'heure de début ;</li>
+					<li>l'appel d'un autre plugin renvoie, sans indexer, une ligne commençant par « Solr indexing not started ».</li>
+				</ul>
+				<p>Une exécution renouvelle son bail pendant qu'elle envoie les documents à Solr. Un verrou dont le dernier
+				battement est plus ancien que le bail (instance arrêtée pendant une indexation) est repris par l'exécution
+				suivante ; une exécution qui trouve son verrou repris écrit une ERROR et s'arrête. L'instance est affichée par son
+				nom d'hôte et un identifiant tiré à son démarrage. La ligne du verrou garde aussi la dernière exécution : instance,
+				origine, commande, heures, statut et fin de son journal.</p>
+				<p>Propriétés (<code>search-solr.properties</code>) : <code>solr.indexing.lock.lease.seconds</code> (300) et
+				<code>solr.indexing.lock.heartbeat.seconds</code> (30). Les heures sont celles des instances : leurs horloges
+				doivent être synchronisées (NTP).</p>
+			</subsection>
+
 			<subsection name="Configuration de la XPage search-solr">
             <p>Sur la xpage search-solr, on peut utiliser des configurations différentes en ajoutant le parametre de query "conf=XXX". Les configurations ont les parametres suivants: </p>
             <ul>

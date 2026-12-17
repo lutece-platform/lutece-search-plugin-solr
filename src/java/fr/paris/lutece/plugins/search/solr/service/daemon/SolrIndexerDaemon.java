@@ -34,24 +34,41 @@
 package fr.paris.lutece.plugins.search.solr.service.daemon;
 
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingOrigin;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingRun;
 import fr.paris.lutece.portal.service.daemon.Daemon;
+import fr.paris.lutece.portal.service.util.AppLogService;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 
 /**
- * 
- * SolrIndexerDaemon.
+ * The indexing daemon. It runs on every instance of a site: each turn takes the indexing lock shared by the instances,
+ * and is skipped when another run holds it (the daemon of another instance, or a manual indexing). A skipped turn
+ * leaves the pending incremental actions in the database, for the next turn.
  */
 public class SolrIndexerDaemon extends Daemon
 {
     private static final String PROPRETY_SOLR_INCREMENTAL_INDEXING = "solr.daemon.indexer.incremental";
 
     /**
-     * 
      * {@inheritDoc}
      */
+    @Override
     public void run( )
     {
-        // processindexing ==> true = CREATE, false = INCREMENTAL
-        setLastRunLogs( SolrIndexerService.processIndexing( !AppPropertiesService.getPropertyBoolean( PROPRETY_SOLR_INCREMENTAL_INDEXING, true ) ) );
+        SolrIndexingCommand command = AppPropertiesService.getPropertyBoolean( PROPRETY_SOLR_INCREMENTAL_INDEXING, true ) ? SolrIndexingCommand.INCREMENTAL
+                : SolrIndexingCommand.TOTAL;
+        SolrIndexingRun run = SolrIndexerService.startRun( SolrIndexingOrigin.DAEMON, command );
+
+        if ( run == null )
+        {
+            String strSkipped = "Turn skipped: " + SolrIndexingLockService.describe( SolrIndexerService.getIndexingLock( ) );
+            AppLogService.info( "Solr indexer daemon - {}", strSkipped );
+            setLastRunLogs( strSkipped );
+
+            return;
+        }
+        setLastRunLogs( SolrIndexerService.processRun( run ) );
     }
 }

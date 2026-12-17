@@ -35,33 +35,39 @@ package fr.paris.lutece.plugins.search.solr.service;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
 import fr.paris.lutece.portal.service.util.AppLogService;
 import jakarta.enterprise.concurrent.Asynchronous;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.spi.CDI;
 
 /**
  * The manual indexing launched from the back office. The caller reads and validates the command in the request thread,
  * calls {@link #tryStart(SolrIndexingCommand)}, then, when it returns true, {@link #run(SolrIndexingCommand)} through
  * the injected proxy: an asynchronous method called from this bean itself would run in the calling thread.
  * <p>
- * The state is kept per JVM: on a site with several instances, the progress page served by another instance shows no
- * indexing in progress. The asynchronous thread has no request context, as the indexing daemon.
+ * {@link #tryStart(SolrIndexingCommand)} takes, in the request thread, the indexing lock shared by the instances of the
+ * site: a manual indexing is refused at once while the daemon or a manual indexing runs on any instance. The state of
+ * this bean is kept per JVM; the asynchronous thread has no request context, as the indexing daemon.
  */
 @ApplicationScoped
 public class SolrIndexingTask
 {
     private final AtomicBoolean _bRunning = new AtomicBoolean( false );
     private volatile SolrIndexingCommand _command;
+    private volatile SolrIndexingRun _run;
     private volatile String _strLogs;
 
     /**
-     * Reserves the indexing for a command. Only one manual indexing runs at a time.
+     * Reserves the indexing for a command: takes the indexing lock shared by the instances of the site, without
+     * waiting.
      *
      * @param command
      *            the command, already validated
      * @return true if the indexing is reserved and {@link #run(SolrIndexingCommand)} must be called, false if an
-     *         indexing is already running or the command is null
+     *         indexing is already running on this instance or another one ({@link #getRunningLock()} describes it), or
+     *         the command is null
      */
     public boolean tryStart( SolrIndexingCommand command )
     {
@@ -69,14 +75,50 @@ public class SolrIndexingTask
         {
             return false;
         }
+        SolrIndexingRun run;
+        try
+        {
+            run = acquire( command );
+        }
+        catch( RuntimeException e )
+        {
+            _bRunning.set( false );
+            throw e;
+        }
+        if ( run == null )
+        {
+            _bRunning.set( false );
+            return false;
+        }
+        _run = run;
         _command = command;
 
         return true;
     }
 
     /**
-     * Runs a command reserved by {@link #tryStart(SolrIndexingCommand)}, then releases the reservation, whatever
-     * happens.
+     * Takes the indexing lock.
+     *
+     * @param command
+     *            the command
+     * @return the run, or null if another run holds the lock
+     */
+    protected SolrIndexingRun acquire( SolrIndexingCommand command )
+    {
+        return SolrIndexerService.startRun( SolrIndexingOrigin.MANUAL, command );
+    }
+
+    /**
+     * @return the indexing lock, to describe the run that holds it after a refused {@link #tryStart(SolrIndexingCommand)}
+     */
+    public SolrIndexingLock getRunningLock( )
+    {
+        return SolrIndexerService.getIndexingLock( );
+    }
+
+    /**
+     * Runs a command reserved by {@link #tryStart(SolrIndexingCommand)}, then releases the reservation and the
+     * indexing lock, whatever happens.
      *
      * @param command
      *            the command
@@ -91,11 +133,12 @@ public class SolrIndexingTask
         catch( Exception e )
         {
             _strLogs = e.toString( );
+            markFailed( );
             AppLogService.error( "Error during solr indexation", e );
         }
         finally
         {
-            _bRunning.set( false );
+            release( );
         }
     }
 
@@ -108,12 +151,56 @@ public class SolrIndexingTask
     public void abort( RuntimeException e )
     {
         _strLogs = e.toString( );
+        markFailed( );
         AppLogService.error( "The solr indexation could not be started", e );
-        _bRunning.set( false );
+        release( );
+    }
+
+    private void markFailed( )
+    {
+        SolrIndexingRun run = _run;
+        if ( run != null )
+        {
+            run.markFailed( );
+        }
     }
 
     /**
-     * Runs the indexing service for a command.
+     * Releases the indexing lock if the run did not, then the reservation.
+     */
+    private void release( )
+    {
+        SolrIndexingRun run = _run;
+        try
+        {
+            if ( run != null && !run.isReleased( ) )
+            {
+                releaseLock( run );
+            }
+        }
+        catch( RuntimeException e )
+        {
+            AppLogService.error( "The solr indexing lock could not be released: it expires with its lease", e );
+        }
+        finally
+        {
+            _bRunning.set( false );
+        }
+    }
+
+    /**
+     * Releases the indexing lock of a run.
+     *
+     * @param run
+     *            the run
+     */
+    protected void releaseLock( SolrIndexingRun run )
+    {
+        CDI.current( ).select( SolrIndexingLockService.class ).get( ).release( run );
+    }
+
+    /**
+     * Runs the indexing service for the reserved run.
      *
      * @param command
      *            the command
@@ -121,21 +208,11 @@ public class SolrIndexingTask
      */
     protected String execute( SolrIndexingCommand command )
     {
-        switch( command )
-        {
-            case INCREMENTAL:
-                return SolrIndexerService.processIndexing( false );
-            case TOTAL:
-                return SolrIndexerService.processIndexing( true );
-            case DELETE:
-                return SolrIndexerService.processDel( );
-            default:
-                throw new IllegalArgumentException( "Unknown solr indexing command " + command );
-        }
+        return SolrIndexerService.processRun( _run );
     }
 
     /**
-     * @return true while a manual indexing is reserved or running
+     * @return true while a manual indexing is reserved or running on this instance
      */
     public boolean isRunning( )
     {
@@ -155,13 +232,12 @@ public class SolrIndexingTask
      */
     public String getLogs( )
     {
-        if ( !_bRunning.get( ) )
+        SolrIndexingRun run = _run;
+        if ( !_bRunning.get( ) || run == null )
         {
             return _strLogs;
         }
-        // null until the first indexing of the service; while the service waits for a daemon indexing, its logs
-        StringBuilder sbLogs = SolrIndexerService.getSbLogs( );
 
-        return ( sbLogs != null ) ? sbLogs.toString( ) : "";
+        return run.getJournal( ).toString( );
     }
 }

@@ -52,6 +52,11 @@ import fr.paris.lutece.plugins.search.solr.business.SolrServerService;
 import fr.paris.lutece.plugins.search.solr.business.field.Field;
 import fr.paris.lutece.plugins.search.solr.business.indexeraction.SolrIndexerAction;
 import fr.paris.lutece.plugins.search.solr.business.indexeraction.SolrIndexerActionHome;
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingOrigin;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingRun;
 import fr.paris.lutece.plugins.search.solr.service.SolrPlugin;
 import fr.paris.lutece.plugins.search.solr.util.SolrConstants;
 import fr.paris.lutece.portal.business.indexeraction.IndexerAction;
@@ -73,7 +78,8 @@ public final class SolrIndexerService
 {
     private static final List<SolrIndexer> INDEXERS = initIndexersList( );
     private static final String PARAM_TYPE_PAGE = "PAGE";
-    private static StringBuilder _sbLogs;
+    /** The run of this instance holding the indexing lock, null outside of a run */
+    private static volatile SolrIndexingRun _currentRun;
     private static final String PROPERTY_SITE = "lutece.name";
     private static final String PROPERTY_PROD_URL = "lutece.prod.url";
     private static final String PROPERTY_BASE_URL = "lutece.base.url";
@@ -148,7 +154,7 @@ public final class SolrIndexerService
      */
     public static void write( SolrItem solrItem ) throws IOException
     {
-        write( solrItem, _sbLogs );
+        write( solrItem, currentJournal( ) );
     }
 
     /**
@@ -167,6 +173,7 @@ public final class SolrIndexerService
         {
             writeNoCommit( solrItem, sbLogs );
             getSolrServer( ).commit( );
+            heartbeat( );
         }
         catch( Exception e )
         {
@@ -184,7 +191,7 @@ public final class SolrIndexerService
      */
     public static void write( Collection<SolrItem> solrItems ) throws IOException
     {
-        write( solrItems, _sbLogs );
+        write( solrItems, currentJournal( ) );
     }
 
     /**
@@ -212,9 +219,11 @@ public final class SolrIndexerService
                 if ( count % commitSize == 0 )
                 {
                     getSolrServer( ).commit( );
+                    heartbeat( );
                 }
             }
             getSolrServer( ).commit( );
+            heartbeat( );
         }
         catch( Exception e )
         {
@@ -223,17 +232,153 @@ public final class SolrIndexerService
     }
 
     /**
-     * Process the indexing
-     * 
+     * Process the indexing, when no other indexing runs on any instance of the site. Called by other plugins: the
+     * indexing daemon and the manual indexing take the lock themselves ({@link #startRun(SolrIndexingOrigin, SolrIndexingCommand)}).
+     *
      * @param bCreate
      *            tell if it's total indexing or total (total = true)
-     * @return the result log of the indexing
+     * @return the result log of the indexing, or the reason why it did not start
      */
-    public static synchronized String processIndexing( boolean bCreate )
+    public static String processIndexing( boolean bCreate )
     {
-        // String buffer for building the response page
-        _sbLogs = new StringBuilder( );
-        boolean bCreateIndex = bCreate;
+        return processWithLock( bCreate ? SolrIndexingCommand.TOTAL : SolrIndexingCommand.INCREMENTAL );
+    }
+
+    /**
+     * Runs a command for another plugin, when the indexing lock is free.
+     *
+     * @param command
+     *            the command
+     * @return the logs of the run, or the reason why it did not start
+     */
+    private static String processWithLock( SolrIndexingCommand command )
+    {
+        SolrIndexingRun run = startRun( SolrIndexingOrigin.API, command );
+        if ( run == null )
+        {
+            String strRefusal = "Solr indexing not started: " + SolrIndexingLockService.describe( getLockService( ).getLock( ) ) + LOG_END_OF_LINE;
+            AppLogService.info( strRefusal );
+
+            return strRefusal;
+        }
+
+        return processRun( run );
+    }
+
+    /**
+     * @return the indexing lock service
+     */
+    private static SolrIndexingLockService getLockService( )
+    {
+        return CDI.current( ).select( SolrIndexingLockService.class ).get( );
+    }
+
+    /**
+     * Takes the indexing lock shared by the instances of the site, without waiting.
+     *
+     * @param origin
+     *            the origin of the run
+     * @param command
+     *            the command
+     * @return the run holding the lock, to give to {@link #processRun(SolrIndexingRun)}, or null if another run holds
+     *         the lock
+     */
+    public static SolrIndexingRun startRun( SolrIndexingOrigin origin, SolrIndexingCommand command )
+    {
+        return getLockService( ).tryAcquire( origin, command );
+    }
+
+    /**
+     * Describes the run holding the indexing lock.
+     *
+     * @return the lock row, or null when no run ever took it
+     */
+    public static SolrIndexingLock getIndexingLock( )
+    {
+        return getLockService( ).getLock( );
+    }
+
+    /**
+     * Runs the command of a run holding the indexing lock, then releases the lock, whatever happens. The run is the
+     * current run of the instance meanwhile: its journal receives the logs of the indexers.
+     *
+     * @param run
+     *            the run returned by {@link #startRun(SolrIndexingOrigin, SolrIndexingCommand)}
+     * @return the journal of the run
+     */
+    public static synchronized String processRun( SolrIndexingRun run )
+    {
+        _currentRun = run;
+        try
+        {
+            switch( run.getCommand( ) )
+            {
+                case TOTAL:
+                    runIndexing( run, true );
+                    break;
+                case INCREMENTAL:
+                    runIndexing( run, false );
+                    break;
+                case DELETE:
+                    runDel( run );
+                    break;
+                default:
+                    throw new IllegalArgumentException( "Unknown solr indexing command " + run.getCommand( ) );
+            }
+        }
+        catch( RuntimeException e )
+        {
+            run.markFailed( );
+            run.getJournal( ).append( " caught a " ).append( e.getClass( ) ).append( LOG_END_OF_LINE );
+            AppLogService.error( "Solr indexing error : {}", e.getMessage( ), e );
+        }
+        finally
+        {
+            _currentRun = null;
+            getLockService( ).release( run );
+        }
+
+        return run.getJournal( ).toString( );
+    }
+
+    /**
+     * Renews the lease of the current run, when the heartbeat interval has elapsed. Called after each commit.
+     */
+    private static void heartbeat( )
+    {
+        SolrIndexingRun run = _currentRun;
+        if ( run != null )
+        {
+            getLockService( ).heartbeat( run );
+        }
+    }
+
+    /**
+     * Renews the lease of the current run, then stops it if it lost the lock. Called between two indexers or two
+     * actions.
+     *
+     * @param run
+     *            the run
+     */
+    private static void checkpoint( SolrIndexingRun run )
+    {
+        getLockService( ).heartbeat( run );
+        run.checkNotLost( );
+    }
+
+    /**
+     * @return the journal of the current run, or a buffer that nobody reads outside of a run
+     */
+    private static StringBuilder currentJournal( )
+    {
+        SolrIndexingRun run = _currentRun;
+
+        return ( run != null ) ? run.getJournal( ) : new StringBuilder( );
+    }
+
+    private static void runIndexing( SolrIndexingRun run, boolean bCreateIndex )
+    {
+        StringBuilder sbLogs = run.getJournal( );
         String strWebappNameEscaped = ClientUtils.escapeQueryChars( getWebAppName( ) );
 
         try
@@ -242,52 +387,53 @@ public final class SolrIndexerService
 
             if ( bCreateIndex )
             {
-                processFullIndexing( strWebappNameEscaped );
+                processFullIndexing( run, strWebappNameEscaped );
             }
             else
             {
-                processIncrementalIndexing( strWebappNameEscaped );
+                processIncrementalIndexing( run, strWebappNameEscaped );
             }
 
             getSolrServer( ).commit( );
             getSolrServer( ).optimize( );
 
             Date end = new Date( );
-            _sbLogs.append( "Duration of the treatment : " );
-            _sbLogs.append( end.getTime( ) - start.getTime( ) );
-            _sbLogs.append( " milliseconds\r\n" );
+            sbLogs.append( "Duration of the treatment : " );
+            sbLogs.append( end.getTime( ) - start.getTime( ) );
+            sbLogs.append( " milliseconds\r\n" );
         }
         catch( Exception e )
         {
-            _sbLogs.append( " caught a " );
-            _sbLogs.append( e.getClass( ) );
-            _sbLogs.append( "\r\n with message: " );
-            _sbLogs.append( e.getMessage( ) );
-            _sbLogs.append( "\r\n See error logs for the stacktrace.\r\n" );
+            run.markFailed( );
+            sbLogs.append( " caught a " );
+            sbLogs.append( e.getClass( ) );
+            sbLogs.append( "\r\n with message: " );
+            sbLogs.append( e.getMessage( ) );
+            sbLogs.append( "\r\n See error logs for the stacktrace.\r\n" );
             AppLogService.error( "Indexing error : {}", e.getMessage( ), e );
         }
-
-        return _sbLogs.toString( );
     }
 
-    private static void processFullIndexing( String strWebappNameEscaped ) throws SolrServerException, IOException
+    private static void processFullIndexing( SolrIndexingRun run, String strWebappNameEscaped ) throws SolrServerException, IOException
     {
         Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
+        StringBuilder sbLogs = run.getJournal( );
 
-        _sbLogs.append( "\r\nIndexing all contents ...\r\n" );
+        sbLogs.append( "\r\nIndexing all contents ...\r\n" );
 
         // Remove all indexed values of this site
         getSolrServer( ).deleteByQuery( SearchItem.FIELD_UID + ":" + strWebappNameEscaped + SolrConstants.CONSTANT_UNDERSCORE + SolrConstants.CONSTANT_WILDCARD );
 
         for ( SolrIndexer solrIndexer : INDEXERS )
         {
+            checkpoint( run );
             if ( solrIndexer.isEnable( ) )
             {
-                _sbLogs.append( "\r\nIndexer : " );
-                _sbLogs.append( solrIndexer.getName( ) );
-                _sbLogs.append( " - " );
-                _sbLogs.append( solrIndexer.getDescription( ) );
-                _sbLogs.append( LOG_END_OF_LINE );
+                sbLogs.append( "\r\nIndexer : " );
+                sbLogs.append( solrIndexer.getName( ) );
+                sbLogs.append( " - " );
+                sbLogs.append( solrIndexer.getDescription( ) );
+                sbLogs.append( LOG_END_OF_LINE );
 
                 // the indexer will call write(doc)
                 List<String> lstErrors = solrIndexer.indexDocuments( );
@@ -296,31 +442,35 @@ public final class SolrIndexerService
                 {
                     for ( String strError : lstErrors )
                     {
-                        _sbLogs.append( "ERROR : " );
-                        _sbLogs.append( strError );
-                        _sbLogs.append( LOG_END_OF_LINE );
+                        sbLogs.append( "ERROR : " );
+                        sbLogs.append( strError );
+                        sbLogs.append( LOG_END_OF_LINE );
                     }
                 }
             }
         }
 
-        // Remove all actions of the database
+        // Remove all actions of the database, unless another run took the lock meanwhile
+        checkpoint( run );
         SolrIndexerActionHome.removeAll( plugin );
     }
 
-    private static void processIncrementalIndexing( String strWebappNameEscaped ) throws SolrServerException, IOException
+    private static void processIncrementalIndexing( SolrIndexingRun run, String strWebappNameEscaped ) throws SolrServerException, IOException
     {
         Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
+        StringBuilder sbLogs = run.getJournal( );
 
-        _sbLogs.append( "\r\nIncremental Indexing ...\r\n" );
+        sbLogs.append( "\r\nIncremental Indexing ...\r\n" );
 
         // incremental indexing
         Collection<SolrIndexerAction> actions = SolrIndexerActionHome.getList( plugin );
 
         for ( SolrIndexerAction action : actions )
         {
-            processIndexingAction( action, strWebappNameEscaped );
+            checkpoint( run );
+            processIndexingAction( action, strWebappNameEscaped, sbLogs );
         }
+        checkpoint( run );
 
         // reindexing all pages.
         getSolrServer( ).deleteByQuery( SearchItem.FIELD_TYPE + ":" + PARAM_TYPE_PAGE + " AND " + SearchItem.FIELD_UID + ":" + strWebappNameEscaped
@@ -337,7 +487,7 @@ public final class SolrIndexerService
         }
     }
 
-    private static void processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped )
+    private static void processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped, StringBuilder sbLogs )
     {
         Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
 
@@ -348,9 +498,9 @@ public final class SolrIndexerService
 
             if ( indexer == null )
             {
-                _sbLogs.append( LOG_ERROR );
-                _sbLogs.append( " No indexer found for the resource name : " ).append( action.getTypeResource( ) );
-                _sbLogs.append( LOG_END_OF_LINE );
+                sbLogs.append( LOG_ERROR );
+                sbLogs.append( " No indexer found for the resource name : " ).append( action.getTypeResource( ) );
+                sbLogs.append( LOG_END_OF_LINE );
 
                 return;
             }
@@ -371,10 +521,10 @@ public final class SolrIndexerService
                             + indexer.getResourceUid( action.getIdDocument( ), action.getTypeResource( ) ) );
                 }
 
-                _sbLogs.append( "Deleting " );
-                _sbLogs.append( " #" );
-                _sbLogs.append( action.getIdDocument( ) );
-                _sbLogs.append( "\r\n" );
+                sbLogs.append( "Deleting " );
+                sbLogs.append( " #" );
+                sbLogs.append( action.getIdDocument( ) );
+                sbLogs.append( "\r\n" );
             }
             else
             {
@@ -385,7 +535,7 @@ public final class SolrIndexerService
                 	provideExternalFields( lstItems );
                     for ( SolrItem item : lstItems )
                     {
-                        indexSolrItem( action, item );
+                        indexSolrItem( action, item, sbLogs );
                     }
                 }
             }
@@ -394,40 +544,41 @@ public final class SolrIndexerService
         }
         catch( Exception e )
         {
-            _sbLogs.append( "\r\nAction from indexer : " );
-            _sbLogs.append( action.getIndexerName( ) );
-            _sbLogs.append( " Action ID : " ).append( action.getIdAction( ) ).append( " - Document ID : " ).append( action.getIdDocument( ) );
-            _sbLogs.append( LOG_ERROR );
-            _sbLogs.append( e.getMessage( ) )
+            sbLogs.append( "\r\nAction from indexer : " );
+            sbLogs.append( action.getIndexerName( ) );
+            sbLogs.append( " Action ID : " ).append( action.getIdAction( ) ).append( " - Document ID : " ).append( action.getIdDocument( ) );
+            sbLogs.append( LOG_ERROR );
+            sbLogs.append( e.getMessage( ) )
                     .append( ( e.getCause( ) != null ) ? ( " : " + e.getCause( ).getMessage( ) ) : SolrConstants.CONSTANT_EMPTY_STRING );
-            _sbLogs.append( LOG_END_OF_LINE );
+            sbLogs.append( LOG_END_OF_LINE );
         }
     }
 
-    private static void indexSolrItem( SolrIndexerAction action, SolrItem item ) throws SolrServerException, IOException
+    private static void indexSolrItem( SolrIndexerAction action, SolrItem item, StringBuilder sbLogs ) throws SolrServerException, IOException
     {
         if ( ( action.getIdPortlet( ) == IndexationService.ALL_DOCUMENT )
                 || ( ( item.getDocPortletId( ) != null ) && item.getDocPortletId( ).equals( item.getUid( ) + "&" + action.getIdPortlet( ) ) ) )
         {
             if ( action.getIdTask( ) == IndexerAction.TASK_CREATE )
             {
-                _sbLogs.append( "Adding " );
+                sbLogs.append( "Adding " );
             }
             else
                 if ( action.getIdTask( ) == IndexerAction.TASK_MODIFY )
                 {
-                    _sbLogs.append( "Updating " );
+                    sbLogs.append( "Updating " );
                 }
 
             getSolrServer( ).add( solrItem2SolrInputDocument( item ) );
             getSolrServer( ).commit( );
+            heartbeat( );
 
-            _sbLogs.append( item.getType( ) );
-            _sbLogs.append( " #" );
-            _sbLogs.append( item.getUid( ) );
-            _sbLogs.append( " - " );
-            _sbLogs.append( item.getTitle( ) );
-            _sbLogs.append( "\r\n" );
+            sbLogs.append( item.getType( ) );
+            sbLogs.append( " #" );
+            sbLogs.append( item.getUid( ) );
+            sbLogs.append( " - " );
+            sbLogs.append( item.getTitle( ) );
+            sbLogs.append( "\r\n" );
         }
     }
 
@@ -611,18 +762,22 @@ public final class SolrIndexerService
     }
 
     /**
-     * Del sorl index related to this site.
-     * 
-     * @return log of what appended
+     * Del sorl index related to this site, when no other indexing runs on any instance of the site.
+     *
+     * @return log of what appended, or the reason why it did not start
      */
-    public static synchronized String processDel( )
+    public static String processDel( )
     {
-        // String buffer for building the response page
-        _sbLogs = new StringBuilder( );
+        return processWithLock( SolrIndexingCommand.DELETE );
+    }
+
+    private static void runDel( SolrIndexingRun run )
+    {
+        StringBuilder sbLogs = run.getJournal( );
         String strSite = AppPropertiesService.getProperty( PROPERTY_SITE );
 
-        _sbLogs.append( "Delete site : " + strSite + "\r\n" );
-        AppLogService.info( _sbLogs.toString( ) );
+        sbLogs.append( "Delete site : " + strSite + "\r\n" );
+        AppLogService.info( sbLogs.toString( ) );
 
         try
         {
@@ -632,16 +787,25 @@ public final class SolrIndexerService
         }
         catch( Exception e )
         {
+            run.markFailed( );
             AppLogService.error( "Erreur lors de la suppression de l'index solr", e );
-            _sbLogs.append( ( e.getCause( ) != null ? e.getCause( ).toString( ) : e.toString( ) ) + "\r\n" );
+            sbLogs.append( ( e.getCause( ) != null ? e.getCause( ).toString( ) : e.toString( ) ) + "\r\n" );
         }
-
-        return _sbLogs.toString( );
     }
 
+    /**
+     * Returns the journal of the run in progress on this instance.
+     *
+     * @return the journal of the current run, null outside of a run
+     * @deprecated each run has its own journal: append to the buffer given to the indexer, or call
+     *             {@link #write(SolrItem)} which writes in the journal of the current run
+     */
+    @Deprecated
     public static StringBuilder getSbLogs( )
     {
-        return _sbLogs;
+        SolrIndexingRun run = _currentRun;
+
+        return ( run != null ) ? run.getJournal( ) : null;
     }
 
     /**

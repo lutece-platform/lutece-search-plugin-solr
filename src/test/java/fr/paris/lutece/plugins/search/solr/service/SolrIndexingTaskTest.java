@@ -41,18 +41,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
+import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLockHome;
+import fr.paris.lutece.portal.service.plugin.PluginService;
+import fr.paris.lutece.test.LuteceTestCase;
 import fr.paris.lutece.test.mocks.MockHttpServletRequest;
 import jakarta.enterprise.inject.Vetoed;
 
 /**
- * The manual indexing: the command is read from the request before any asynchronous call, one indexing at a time,
- * the reservation released whatever happens. The bean is called directly, without the asynchronous interceptor: the
- * asynchronous run itself is proved by the e2e bench.
+ * The manual indexing: the command is read from the request before any asynchronous call, one indexing at a time on
+ * every instance of the site (the indexing lock in the database), the reservation and the lock released whatever
+ * happens. The bean is called directly, without the asynchronous interceptor: the asynchronous run itself is proved by
+ * the e2e bench.
  */
-public class SolrIndexingTaskTest
+public class SolrIndexingTaskTest extends LuteceTestCase
 {
+    @BeforeEach
+    public void freeTheLock( )
+    {
+        SolrIndexingLockTestUtil.free( );
+    }
+
+    @AfterEach
+    public void freeTheLockAfter( )
+    {
+        SolrIndexingLockTestUtil.free( );
+    }
+
+    private static SolrIndexingLock storedLock( )
+    {
+        return SolrIndexingLockHome.findByName( SolrIndexingLockService.LOCK_NAME, PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) );
+    }
+
     /**
      * A task that records the commands it runs instead of calling Solr, and fails when asked to. Vetoed: not a
      * second bean of the type for the container of the other tests.
@@ -114,12 +138,16 @@ public class SolrIndexingTaskTest
 
         assertTrue( task.tryStart( SolrIndexingCommand.TOTAL ) );
         assertTrue( task.isRunning( ) );
+        assertTrue( storedLock( ).isHeld( ), "the lock of the instances is taken in the request thread" );
+        assertEquals( "manual", storedLock( ).getOrigin( ) );
         assertFalse( task.tryStart( SolrIndexingCommand.DELETE ), "a second click while the first runs" );
         assertEquals( SolrIndexingCommand.TOTAL, task.getCommand( ), "the command of the first click is kept" );
 
         task.run( SolrIndexingCommand.TOTAL );
 
         assertFalse( task.isRunning( ) );
+        assertFalse( storedLock( ).isHeld( ), "the lock is released at the end of the run" );
+        assertEquals( "OK", storedLock( ).getLastStatus( ) );
         assertEquals( List.of( SolrIndexingCommand.TOTAL ), task._listRun );
         assertEquals( "logs of total", task.getLogs( ) );
         assertTrue( task.tryStart( SolrIndexingCommand.INCREMENTAL ), "free again once the first ended" );
@@ -135,6 +163,8 @@ public class SolrIndexingTaskTest
         task.run( SolrIndexingCommand.INCREMENTAL );
 
         assertFalse( task.isRunning( ) );
+        assertFalse( storedLock( ).isHeld( ), "the lock is released after an exception" );
+        assertEquals( "ERROR", storedLock( ).getLastStatus( ) );
         assertTrue( task.getLogs( ).contains( "solr down" ), task.getLogs( ) );
         assertTrue( task.tryStart( SolrIndexingCommand.TOTAL ) );
     }
@@ -148,7 +178,30 @@ public class SolrIndexingTaskTest
         task.abort( new IllegalStateException( "rejected" ) );
 
         assertFalse( task.isRunning( ) );
+        assertFalse( storedLock( ).isHeld( ) );
         assertTrue( task._listRun.isEmpty( ) );
         assertTrue( task.tryStart( SolrIndexingCommand.DELETE ) );
+    }
+
+    @Test
+    public void testRefusedWhileTheDaemonRunsOnAnotherInstance( )
+    {
+        SolrIndexingLock daemon = new SolrIndexingLock( );
+        daemon.setLockName( SolrIndexingLockService.LOCK_NAME );
+        daemon.setOwnerToken( "daemon-of-node-2" );
+        daemon.setOwnerInstance( "node-2 (abcdef12)" );
+        daemon.setOrigin( SolrIndexingOrigin.DAEMON.getName( ) );
+        daemon.setCommand( SolrIndexingCommand.INCREMENTAL.getName( ) );
+        daemon.setStartedAt( System.currentTimeMillis( ) );
+        assertTrue( SolrIndexingLockHome.acquire( daemon, 0, PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ) ) );
+
+        RecordingTask task = new RecordingTask( );
+        assertFalse( task.tryStart( SolrIndexingCommand.TOTAL ), "refused at once, without waiting" );
+        assertFalse( task.isRunning( ) );
+        assertTrue( task._listRun.isEmpty( ) );
+        SolrIndexingLock running = task.getRunningLock( );
+        assertEquals( "node-2 (abcdef12)", running.getOwnerInstance( ) );
+        assertEquals( "daemon", running.getOrigin( ) );
+        assertEquals( "daemon-of-node-2", running.getOwnerToken( ), "the lock of the daemon is untouched" );
     }
 }

@@ -30,6 +30,27 @@
 </pre>
 			</subsection>
 
+			<subsection name="One indexing at a time on every instance">
+				<p>The indexing daemon, the manual indexing of the back office and the calls of other plugins to
+				<code>SolrIndexerService.processIndexing</code> or <code>processDel</code> take an indexing lock stored in the
+				database (table <code>solr_indexing_lock</code>), shared by all the instances of the site. While a run holds it:</p>
+				<ul>
+					<li>the daemon skips its turn (an INFO line in the logs); the pending incremental actions stay in
+					<code>solr_indexer_action</code> for its next turn;</li>
+					<li>the manual indexing is refused at once with a message telling which run holds the lock, on which instance
+					and since when;</li>
+					<li>a call of another plugin returns, without indexing, a line starting with "Solr indexing not started".</li>
+				</ul>
+				<p>A run renews its lease while it commits documents to Solr. A lock whose last heartbeat is older than the
+				lease (an instance stopped during a run) is taken over by the next run; a run that finds its lock taken over
+				logs an ERROR and stops. The instance is shown as its host name and an identifier drawn at its start. The
+				lock row also keeps the last run: instance, origin, command, times, status and the end of its logs.</p>
+				<p>Properties (<code>search-solr.properties</code>): <code>solr.indexing.lock.lease.seconds</code> (300) and
+				<code>solr.indexing.lock.heartbeat.seconds</code> (30). The times are the clocks of the instances: keep them
+				synchronised (NTP). In the re-indexing JSP above, <code>processDel</code> and <code>processIndexing</code>
+				each take the lock: a daemon turn may run between them.</p>
+			</subsection>
+
 			<subsection name="XPage search-solr configuration">
             <p>Different configurations can be applied to the xpage by using the query parameter "conf=XXX". Configurations have the following parameters:</p>
             <ul>
