@@ -224,7 +224,7 @@ ${encoded_facets_queries}
         <#list facets as facet>
         <#if facet.values?? >
         <#-- when there is no result, facet is not null, but facet.values is -->
-        <h2 class="h6">${solr_fields[facet.name].label}</h2>
+        <h2 class="h6">${(solr_fields[facet.name].label)!facet.name}</h2>
         <ul>
             <#list facet.values as count>
             <#assign sh = "">

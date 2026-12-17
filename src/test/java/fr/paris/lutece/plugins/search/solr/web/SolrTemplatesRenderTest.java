@@ -373,6 +373,28 @@ public class SolrTemplatesRenderTest
     }
 
     /**
+     * A facet whose name is not a configured Solr field (e.g. the FORMS_FORM_RESPONSE_&lt;id&gt; types of the forms indexer)
+     * is listed under its name: the page no longer fails on the missing field.
+     *
+     * @throws Exception
+     *             if the rendering fails
+     */
+    @Test
+    public void testFacetWithoutConfiguredField( ) throws Exception
+    {
+        org.apache.solr.client.solrj.response.FacetField facet = new org.apache.solr.client.solrj.response.FacetField( "FORMS_FORM_RESPONSE_12" );
+        facet.add( "response", 3 );
+        Map<String, Object> model = model( "test", List.of( result( "jsp/site/Portal.jsp?page=forms", null ) ) );
+        model.put( "facets", List.of( facet ) );
+        model.put( "solr_fields", new HashMap<String, Object>( ) );
+        model.put( "historique", new ArrayList<Object>( ) );
+
+        String strHtml = render( TEMPLATE_RESULTS, model );
+
+        assertTrue( strHtml.contains( "FORMS_FORM_RESPONSE_12" ), strHtml );
+    }
+
+    /**
      * The extract of a snippet: escaped, the configured markers restored, whatever they hold.
      */
     @Test
