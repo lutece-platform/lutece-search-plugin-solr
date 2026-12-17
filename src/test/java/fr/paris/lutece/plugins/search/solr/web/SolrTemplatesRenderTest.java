@@ -353,6 +353,26 @@ public class SolrTemplatesRenderTest
     }
 
     /**
+     * The logs page opened before any manual indexing since the start of the application: no command, no logs, no
+     * error (it failed on the comparison of a null command).
+     *
+     * @throws Exception
+     *             if the rendering fails
+     */
+    @Test
+    public void testIndexingLogsBeforeAnyIndexing( ) throws Exception
+    {
+        Map<String, Object> model = new HashMap<>( );
+        model.put( "command", null );
+        model.put( "running", Boolean.FALSE );
+        model.put( "logs", null );
+
+        String strHtml = render( TEMPLATE_LOGS, model );
+
+        assertFalse( strHtml.contains( "<pre>" ), strHtml );
+    }
+
+    /**
      * The extract of a snippet: escaped, the configured markers restored, whatever they hold.
      */
     @Test

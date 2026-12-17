@@ -1,4 +1,4 @@
-<#assign solrTitle><#if command = "del"> #i18n{search.solr.adminFeature.buttonDoDel}<#elseif command = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif command = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command}</#if></#assign>
+<#assign solrTitle><#if ( command! ) = "del"> #i18n{search.solr.adminFeature.buttonDoDel}<#elseif ( command! ) = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif ( command! ) = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command!}</#if></#assign>
 <@pageContainer>
   <@pageColumn>
   <@pageHeader title=solrTitle  />
@@ -10,8 +10,8 @@
 </@p>
 <@checkBox name='solr_auto_refresh' id='solr_auto_refresh' labelKey='#i18n{search.solr.adminFeature.autoRefresh}' value='true' />
     <#else>
-      <@p><#if command = "del">#i18n{search.solr.adminFeature.buttonDoDel}<#elseif command = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif command = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command}</#if> ...</@p>
-      <pre>${logs}</pre>
+      <@p><#if ( command! ) = "del">#i18n{search.solr.adminFeature.buttonDoDel}<#elseif ( command! ) = "total">#i18n{portal.search.manage_indexer.buttonDoIndex}<#elseif ( command! ) = "incremental" >#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}<#else>${command!}</#if> ...</@p>
+      <pre>${logs!}</pre>
     </#if>
   </#if>
   </@pageColumn>

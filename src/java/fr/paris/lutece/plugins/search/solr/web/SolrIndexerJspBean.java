@@ -34,16 +34,17 @@
 package fr.paris.lutece.plugins.search.solr.web;
 
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
+import fr.paris.lutece.plugins.search.solr.service.SolrIndexingTask;
 import fr.paris.lutece.portal.service.template.AppTemplateService;
-import fr.paris.lutece.portal.service.util.AppLogService;
 import fr.paris.lutece.portal.web.admin.PluginAdminPageJspBean;
 import fr.paris.lutece.util.html.HtmlTemplate;
 
 import java.util.HashMap;
 import java.util.Map;
 
-import jakarta.enterprise.concurrent.Asynchronous;
 import jakarta.enterprise.context.RequestScoped;
+import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -68,34 +69,18 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     private static final String MARK_INDEXERS_LIST = "indexers_list";
 
     public static final String JSP_VIEW_INDEXATION = "ViewSearchIndexation.jsp";
-    private static final String INDEX_INCR = "incremental";
-    private static final String INDEX_TOTAL = "total";
-    private static final String INDEX_DELETE = "del";
 
-    private static boolean _bIndexing;
-    private static String _threadLogs;
-    private static String _command;
+    @Inject
+    private transient SolrIndexingTask _indexingTask;
 
     private Map<String, Object> getModel( )
     {
         Map<String, Object> model = new HashMap<>( );
+        SolrIndexingCommand command = _indexingTask.getCommand( );
 
-        String strLogs;
-        boolean bRunning;
-        if( _bIndexing )
-        {
-            strLogs = SolrIndexerService.getSbLogs( ).toString( );
-            bRunning = true;
-        }
-        else
-        {
-            strLogs = _threadLogs;
-            bRunning = false;
-        }
-
-        model.put( MARK_LOGS, strLogs );
-        model.put( MARK_RUNNING, bRunning );
-        model.put( MARK_COMMAND, _command );
+        model.put( MARK_LOGS, _indexingTask.getLogs( ) );
+        model.put( MARK_RUNNING, _indexingTask.isRunning( ) );
+        model.put( MARK_COMMAND, ( command != null ) ? command.getName( ) : null );
         return model;
     }
 
@@ -133,58 +118,27 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     }
 
     /**
-     * Calls the indexing process
+     * Starts the indexing posted by the request, in the background. The command is read and validated in the request
+     * thread: an asynchronous thread can no longer read the request once the redirection is sent. Nothing is started
+     * without a known command or while a manual indexing is running.
      *
      * @param request
      *            the http request
-     * @return the result of the indexing process
      */
-    @Asynchronous
-    public synchronized void doIndexing( HttpServletRequest request )
+    public void doIndexing( HttpServletRequest request )
     {
-        if( _bIndexing )
-        {
-        	return;
-        }
-        
-        if ( request.getParameter( INDEX_INCR ) != null )
-        {
-            _command = INDEX_INCR;
-        }
-        else if ( request.getParameter( INDEX_TOTAL ) != null )
-        {
-        	_command = INDEX_TOTAL;
-        }
-        else if ( request.getParameter( INDEX_DELETE ) != null )
-        {
-        	_command = INDEX_DELETE;
-        }
-        
-        _bIndexing = true;
+        SolrIndexingCommand command = SolrIndexingCommand.fromRequest( request );
 
-        try
+        if ( _indexingTask.tryStart( command ) )
         {
-            if ( INDEX_INCR.equals( _command ) )
+            try
             {
-                _threadLogs = SolrIndexerService.processIndexing( false );
+                _indexingTask.run( command );
             }
-            else if ( INDEX_TOTAL.equals( _command ) )
+            catch( RuntimeException e )
             {
-            	_threadLogs = SolrIndexerService.processIndexing( true );
+                _indexingTask.abort( e );
             }
-             else if ( INDEX_DELETE.equals( _command ) )
-            {
-                _threadLogs = SolrIndexerService.processDel( );
-            }
-        }
-        catch( Exception e )
-        {
-            _threadLogs = e.toString( );
-            AppLogService.error( "Error during solr indexation", e );
-        }
-        finally
-        {
-        	_bIndexing = false;
         }
     }
 
