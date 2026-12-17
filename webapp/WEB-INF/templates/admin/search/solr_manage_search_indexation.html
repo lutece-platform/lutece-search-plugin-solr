@@ -2,7 +2,8 @@
   <@pageColumn>
 		<@pageHeader title='#i18n{portal.search.manage_indexer.labelIndexersList}' >
       <#if !(running?? && running)>
-        <@tform method='get' type='inline' name='doIndexing' action='jsp/admin/search/solr/DoIndexing.jsp'>
+        <@tform method='post' type='inline' name='doIndexing' action='jsp/admin/search/solr/DoIndexing.jsp'>
+          <@input type='hidden' name='token' value='${token}' />
           <@button type='submit' buttonIcon='trash' title='#i18n{search.solr.adminFeature.buttonDoDel}' name='del' color='danger' />
           <@button type='submit' buttonIcon='player-play' title='#i18n{portal.search.manage_indexer.buttonDoIndex}' color='primary' name='total'  />
           <@button type='submit' buttonIcon='cog' title='#i18n{portal.search.manage_indexer.buttonDoIncrementalIndex}' color='primary' name='incremental' />

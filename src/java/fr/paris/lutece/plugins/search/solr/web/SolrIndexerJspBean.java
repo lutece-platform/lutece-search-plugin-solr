@@ -36,6 +36,8 @@ package fr.paris.lutece.plugins.search.solr.web;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingTask;
+import fr.paris.lutece.portal.service.admin.AccessDeniedException;
+import fr.paris.lutece.portal.service.security.SecurityTokenService;
 import fr.paris.lutece.portal.service.template.AppTemplateService;
 import fr.paris.lutece.portal.web.admin.PluginAdminPageJspBean;
 import fr.paris.lutece.util.html.HtmlTemplate;
@@ -69,6 +71,7 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     private static final String MARK_INDEXERS_LIST = "indexers_list";
 
     public static final String JSP_VIEW_INDEXATION = "ViewSearchIndexation.jsp";
+    private static final String METHOD_POST = "POST";
 
     @Inject
     private transient SolrIndexingTask _indexingTask;
@@ -95,6 +98,7 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     {
         Map<String, Object> model = getModel( );
         model.put( MARK_INDEXERS_LIST, SolrIndexerService.getIndexers( ) );
+        model.put( SecurityTokenService.MARK_TOKEN, getSecurityTokenService( ).getToken( request, TEMPLATE_MANAGE_INDEXER ) );
 
         HtmlTemplate template = AppTemplateService.getTemplate( TEMPLATE_MANAGE_INDEXER, getLocale( ), model );
 
@@ -120,13 +124,20 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
     /**
      * Starts the indexing posted by the request, in the background. The command is read and validated in the request
      * thread: an asynchronous thread can no longer read the request once the redirection is sent. Nothing is started
-     * without a known command or while a manual indexing is running.
+     * without a known command or while a manual indexing is running. The form is posted with the security token of the
+     * indexing screen.
      *
      * @param request
      *            the http request
+     * @throws AccessDeniedException
+     *             if the request is not a POST or its security token is invalid
      */
-    public void doIndexing( HttpServletRequest request )
+    public void doIndexing( HttpServletRequest request ) throws AccessDeniedException
     {
+        if ( !METHOD_POST.equalsIgnoreCase( request.getMethod( ) ) || !getSecurityTokenService( ).validate( request, TEMPLATE_MANAGE_INDEXER ) )
+        {
+            throw new AccessDeniedException( ERROR_INVALID_TOKEN );
+        }
         SolrIndexingCommand command = SolrIndexingCommand.fromRequest( request );
 
         if ( _indexingTask.tryStart( command ) )
