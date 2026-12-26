@@ -60,6 +60,7 @@ import fr.paris.lutece.plugins.search.solr.service.SolrIndexingRun;
 import fr.paris.lutece.plugins.search.solr.service.SolrPlugin;
 import fr.paris.lutece.plugins.search.solr.util.SolrConstants;
 import fr.paris.lutece.portal.business.indexeraction.IndexerAction;
+import fr.paris.lutece.portal.business.page.Page;
 import fr.paris.lutece.portal.service.plugin.Plugin;
 import fr.paris.lutece.portal.service.plugin.PluginService;
 import fr.paris.lutece.portal.service.search.IndexationService;
@@ -463,7 +464,7 @@ public final class SolrIndexerService
         sbLogs.append( "\r\nIncremental Indexing ...\r\n" );
 
         // incremental indexing
-        Collection<SolrIndexerAction> actions = SolrIndexerActionHome.getList( plugin );
+        Collection<SolrIndexerAction> actions = removePageActions( SolrIndexerActionHome.getList( plugin ), plugin, sbLogs );
 
         for ( SolrIndexerAction action : actions )
         {
@@ -485,6 +486,45 @@ public final class SolrIndexerService
                 break;
             }
         }
+    }
+
+    /**
+     * Removes the actions on the pages of the site that no indexer handles: every page is indexed again at each incremental indexing, these actions have
+     * nothing more to do and would stay in the table forever. The actions of the other resources without indexer are kept, their plugin may be disabled for
+     * a while.
+     *
+     * @param actions
+     *            the actions of the incremental indexing
+     * @param plugin
+     *            the plugin
+     * @param sbLogs
+     *            the journal of the indexing
+     * @return the actions left to process
+     */
+    static List<SolrIndexerAction> removePageActions( Collection<SolrIndexerAction> actions, Plugin plugin, StringBuilder sbLogs )
+    {
+        List<SolrIndexerAction> listActions = new ArrayList<>( );
+        int nPageActions = 0;
+
+        for ( SolrIndexerAction action : actions )
+        {
+            if ( Page.RESOURCE_TYPE.equals( action.getTypeResource( ) ) && findSolrIndexer( Page.RESOURCE_TYPE ) == null )
+            {
+                SolrIndexerActionHome.remove( action.getIdAction( ), plugin );
+                nPageActions++;
+            }
+            else
+            {
+                listActions.add( action );
+            }
+        }
+
+        if ( nPageActions > 0 )
+        {
+            sbLogs.append( nPageActions ).append( " action(s) on the pages removed: all the pages are indexed again" ).append( LOG_END_OF_LINE );
+        }
+
+        return listActions;
     }
 
     private static void processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped, StringBuilder sbLogs )
