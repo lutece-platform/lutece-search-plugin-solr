@@ -570,7 +570,7 @@ public class SolrSearchApp extends MVCApplication
                 }
                 catch( IOException e )
                 {
-                    LOGGER.error( "SolrSearchApp: error parsing geoloc JSON: {}, exception ", strJson, e );
+                    LOGGER.debug( "The GeoJSON of the field {} of the document {} cannot be read: {}", entry.getKey( ), result.getId( ), e.getClass( ).getName( ) );
                 }
 
                 if ( geolocItem != null )

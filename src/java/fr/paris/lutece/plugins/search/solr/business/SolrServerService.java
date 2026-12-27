@@ -33,6 +33,7 @@
  */
 package fr.paris.lutece.plugins.search.solr.business;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
@@ -107,7 +108,7 @@ public class SolrServerService
     {
         String strBasicAuthUser = AppPropertiesService.getProperty( PROPERTY_SOLR_HTTP_BASIC_AUTH_USER );
         String strBasicAuthPassword = AppPropertiesService.getProperty( PROPERTY_SOLR_HTTP_BASIC_AUTH_PASSWORD );
-        LOGGER.info("Connection Solr configured on {} using http/{}", strServerUrl, ( SOLR_USE_HTTP1_1 ? "1.1" : "2" ) );
+        LOGGER.info( "Connection Solr configured on {} using http/{}", StringUtils.defaultString( strServerUrl ).replaceAll( "//[^/@]*@", "//" ), ( SOLR_USE_HTTP1_1 ? "1.1" : "2" ) );
         return new Http2SolrClient.Builder( strServerUrl )
                 .connectionTimeout( SOLR_CONNECTION_TIMEOUT )
                 .idleTimeout( SOLR_IDLE_TIMEOUT )

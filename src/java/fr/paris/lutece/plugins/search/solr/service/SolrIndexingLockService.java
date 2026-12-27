@@ -162,7 +162,7 @@ public class SolrIndexingLockService
         {
             return null;
         }
-        LOGGER.info( "Solr indexing lock taken by {} for the {} command {}", INSTANCE_NAME, origin.getName( ), command.getName( ) );
+        LOGGER.debug( "Solr indexing lock taken by {} for the {} command {}", INSTANCE_NAME, origin.getName( ), command.getName( ) );
 
         return run;
     }
@@ -222,7 +222,7 @@ public class SolrIndexingLockService
                     run.getOrigin( ).getName( ), run.getCommand( ).getName( ), INSTANCE_NAME );
             return;
         }
-        LOGGER.info( "Solr indexing lock released by {} ({} command {}, status {})", INSTANCE_NAME, run.getOrigin( ).getName( ),
+        LOGGER.debug( "Solr indexing lock released by {} ({} command {}, status {})", INSTANCE_NAME, run.getOrigin( ).getName( ),
                 run.getCommand( ).getName( ), run.getStatus( ) );
     }
 

@@ -66,7 +66,7 @@ public class SolrIndexerDaemon extends Daemon
         if ( run == null )
         {
             String strSkipped = "Turn skipped: " + SolrIndexingLockService.describe( SolrIndexerService.getIndexingLock( ) );
-            LOGGER.info( "Solr indexer daemon - {}", strSkipped );
+            LOGGER.debug( "Solr indexer daemon - {}", strSkipped );
             setLastRunLogs( strSkipped );
 
             return;

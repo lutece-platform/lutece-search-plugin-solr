@@ -33,6 +33,9 @@
  */
 package fr.paris.lutece.plugins.search.solr.indexer;
 
+import org.apache.solr.common.SolrException;
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import fr.paris.lutece.portal.service.util.RepeatedErrorLog;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -260,7 +263,7 @@ public final class SolrIndexerService
         if ( run == null )
         {
             String strRefusal = "Solr indexing not started: " + SolrIndexingLockService.describe( getLockService( ).getLock( ) ) + LOG_END_OF_LINE;
-            LOGGER.info( strRefusal );
+            LOGGER.info( strRefusal.trim( ) );
 
             return strRefusal;
         }
@@ -333,7 +336,7 @@ public final class SolrIndexerService
         {
             run.markFailed( );
             run.getJournal( ).append( " caught a " ).append( e.getClass( ) ).append( LOG_END_OF_LINE );
-            LOGGER.error( "Solr indexing error : {}", e.getMessage( ), e );
+            logIndexingError( e );
         }
         finally
         {
@@ -413,7 +416,7 @@ public final class SolrIndexerService
             sbLogs.append( "\r\n with message: " );
             sbLogs.append( e.getMessage( ) );
             sbLogs.append( "\r\n See error logs for the stacktrace.\r\n" );
-            LOGGER.error( "Indexing error : {}", e.getMessage( ), e );
+            logIndexingError( e );
         }
     }
 
@@ -686,7 +689,26 @@ public final class SolrIndexerService
         }
 
         sbLogs.append( LOG_END_OF_LINE );
-        LOGGER.error( exception.getMessage( ), exception );
+        logIndexingError( exception );
+    }
+
+    /**
+     * Writes an indexing error. A refusal of Solr is written without its message, that quotes the value of the field: it is in the journal of the indexing
+     *
+     * @param exception
+     *            the exception
+     */
+    private static void logIndexingError( Exception exception )
+    {
+        SolrException solrException = ExceptionUtils.throwableOfType( exception, SolrException.class );
+        if ( solrException != null )
+        {
+            LOGGER.error( "Solr indexing error: code {}, {} (message in the journal of the indexing)", solrException.code( ), RepeatedErrorLog.describe( exception ) );
+        }
+        else
+        {
+            LOGGER.error( "Solr indexing error", exception );
+        }
     }
 
     /**
@@ -819,18 +841,18 @@ public final class SolrIndexerService
         String strSite = AppPropertiesService.getProperty( PROPERTY_SITE );
 
         sbLogs.append( "Delete site : " + strSite + "\r\n" );
-        LOGGER.info( sbLogs.toString( ) );
 
         try
         {
             getSolrServer( ).deleteByQuery( SolrItem.FIELD_SITE + ":\"" + strSite + "\"" );
             getSolrServer( ).commit( );
             getSolrServer( ).optimize( );
+            LOGGER.info( "Solr index of the site {} deleted", strSite );
         }
         catch( Exception e )
         {
             run.markFailed( );
-            LOGGER.error( "Erreur lors de la suppression de l'index solr", e );
+            LOGGER.error( "The Solr index of the site could not be deleted", e );
             sbLogs.append( ( e.getCause( ) != null ? e.getCause( ).toString( ) : e.toString( ) ) + "\r\n" );
         }
     }

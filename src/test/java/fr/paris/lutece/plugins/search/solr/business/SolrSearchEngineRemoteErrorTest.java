@@ -33,6 +33,13 @@
  */
 package fr.paris.lutece.plugins.search.solr.business;
 
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.logging.log4j.core.config.Property;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.LogManager;
 import java.lang.reflect.Field;
 
 import jakarta.enterprise.inject.Vetoed;
@@ -118,5 +125,53 @@ public class SolrSearchEngineRemoteErrorTest extends LuteceTestCase
     public void testSuggestionsRefusedBySolrGiveAnEmptyList( ) throws Exception
     {
         assertTrue( engineWithRefusingSolr( ).getSuggestions( "test" ).isEmpty( ) );
+    }
+
+    /**
+     * A refused query is written once, without what the visitor typed nor the message of Solr
+     */
+    @Test
+    public void testTheTextOfTheVisitorIsNeverWritten( ) throws Exception
+    {
+        SolrSearchEngine engine = engineWithRefusingSolr( );
+        List<String> listLines = capture( "fr.paris.lutece.plugins.search.solr", ( ) -> {
+            for ( int i = 0; i < 3; i++ )
+            {
+                engine.getGeolocSearchResults( "junitvisitortext", null, 10 );
+            }
+        } );
+
+        assertTrue( listLines.stream( ).filter( line -> line.startsWith( "WARN" ) ).count( ) <= 1, "Written once: " + listLines );
+        assertTrue( listLines.stream( ).noneMatch( line -> line.contains( "junitvisitortext" ) || line.contains( "undefined field" ) ), "No text: " + listLines );
+    }
+
+    private static List<String> capture( String strLogger, ThrowingRunnable action ) throws Exception
+    {
+        List<String> listLines = new ArrayList<>( );
+        AbstractAppender appender = new AbstractAppender( "junit-capture", null, null, true, Property.EMPTY_ARRAY )
+        {
+            @Override
+            public void append( LogEvent event )
+            {
+                listLines.add( event.getLevel( ) + " " + event.getMessage( ).getFormattedMessage( ) + ( event.getThrown( ) == null ? "" : " " + event.getThrown( ) ) );
+            }
+        };
+        appender.start( );
+        Logger logger = (Logger) LogManager.getLogger( strLogger );
+        logger.addAppender( appender );
+        try
+        {
+            action.run( );
+        }
+        finally
+        {
+            logger.removeAppender( appender );
+        }
+        return listLines;
+    }
+
+    private interface ThrowingRunnable
+    {
+        void run( ) throws Exception;
     }
 }

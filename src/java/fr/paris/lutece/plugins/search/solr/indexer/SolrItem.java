@@ -33,6 +33,7 @@
  */
 package fr.paris.lutece.plugins.search.solr.indexer;
 
+import org.apache.commons.lang3.StringUtils;
 import fr.paris.lutece.plugins.leaflet.business.GeolocItem;
 import fr.paris.lutece.portal.service.search.SearchItem;
 import org.apache.logging.log4j.LogManager;
@@ -417,7 +418,8 @@ public class SolrItem
         }
         catch( IOException e )
         {
-            LOGGER.error( "SolrItem: exception during GEOJSON parsing : {} : {}", strValue, e );
+            LOGGER.error( "SolrItem: the GeoJSON of the field {} of the document {} cannot be read ({} characters): {}", strName, getUid( ), StringUtils.length( strValue ),
+                    e.getClass( ).getName( ) );
 
             return;
         }
@@ -426,13 +428,13 @@ public class SolrItem
 
         if ( objCoordinates.isMissingNode( ) )
         {
-            LOGGER.error( "SolrItem: missing coordinates : {}", strValue );
+            LOGGER.error( "SolrItem: no coordinates in the field {} of the document {}", strName, getUid( ) );
         }
         else
         {
             if ( !objCoordinates.isArray( ) )
             {
-                LOGGER.error( "SolrItem: coordinates not an array : {}", strValue );
+                LOGGER.error( "SolrItem: the coordinates of the field {} of the document {} are not an array", strName, getUid( ) );
             }
             else
             {
@@ -443,14 +445,14 @@ public class SolrItem
                 {
                     if ( !it.hasNext( ) )
                     {
-                        LOGGER.error( "SolrItem: coordinates array too short : {} at element {}", strValue, Integer.toString( i ) );
+                        LOGGER.error( "SolrItem: coordinate {} missing in the field {} of the document {}", i, strName, getUid( ) );
                     }
                     else
                     {
                         JsonNode node = it.next( );
                         if ( !node.isNumber( ) )
                         {
-                            LOGGER.error( "SolrItem: coordinate not a number : {} at element {}", strValue, Integer.toString( i ) );
+                            LOGGER.error( "SolrItem: coordinate {} is not a number in the field {} of the document {}", i, strName, getUid( ) );
                         }
                         else
                         {
@@ -470,7 +472,7 @@ public class SolrItem
         }
         catch( IOException e )
         {
-            LOGGER.error( "SolrItem: Error parsing JSON: {} exception: {}", strValue, e );
+            LOGGER.error( "SolrItem: the GeoJSON of the field {} of the document {} cannot be read: {}", strName, getUid( ), e.getClass( ).getName( ) );
         }
         if ( geolocItem != null )
         {

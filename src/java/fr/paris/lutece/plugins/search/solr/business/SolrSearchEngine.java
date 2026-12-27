@@ -33,6 +33,7 @@
  */
 package fr.paris.lutece.plugins.search.solr.business;
 
+import fr.paris.lutece.portal.service.util.RepeatedErrorLog;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -92,6 +93,8 @@ import fr.paris.lutece.portal.service.util.AppPropertiesService;
 public class SolrSearchEngine implements SearchEngine
 {
     private static final Logger LOGGER = LogManager.getLogger( );
+    private static final RepeatedErrorLog QUERY_FAILURES = new RepeatedErrorLog( LOGGER );
+    private static final RepeatedErrorLog REFUSED_QUERIES = new RepeatedErrorLog( LOGGER );
     private static final String PROPERTY_SOLR_AUTOCOMPLETE_HANDLER = "solr.autocomplete.handler";
     private static final String PROPERTY_SOLR_SPELLCHECK_HANDLER = "solr.spellcheck.handler";
     private static final String PROPERTY_SOLR_HIGHLIGHT_PRE = "solr.highlight.pre";
@@ -200,12 +203,13 @@ public class SolrSearchEngine implements SearchEngine
             try
             {
                 QueryResponse response = solrServer.query( query );
+                logQueryAnswered( "search" );
                 SolrDocumentList documentList = response.getResults( );
                 results = SolrUtil.transformSolrDocumentList( documentList );
             }
             catch( SolrServerException | IOException | SolrException e )
             {
-                LOGGER.error( e.getMessage( ), e );
+                logQueryFailure( "search", e );
             }
         }
 
@@ -256,11 +260,12 @@ public class SolrSearchEngine implements SearchEngine
             try
             {
                 NamedList<Object> resp = solrServer.request( req );
+                logQueryAnswered( "JSON search" );
                 return (String) resp.get( "response" );
             }
             catch( SolrServerException | IOException | SolrException e )
             {
-                LOGGER.error( e.getMessage( ), e );
+                logQueryFailure( "JSON search", e );
             }
         }
 
@@ -517,6 +522,7 @@ public class SolrSearchEngine implements SearchEngine
             query.setRows( nItemsPerPage > nLimit ? nLimit : nItemsPerPage );
 
             response = solrServer.query( query );
+            logQueryAnswered( "faceted search" );
 
             // HighLight
             Map<String, Map<String, List<String>>> highlightsMap = response.getHighlighting( );
@@ -581,7 +587,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            logQueryFailure( "faceted search", e );
         }
 
         facetedResult.setSolrSearchResults( results );
@@ -774,10 +780,11 @@ public class SolrSearchEngine implements SearchEngine
         try
         {
             response = solrServer.query( query );
+            logQueryAnswered( "geolocated search" );
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            LOGGER.error( "Solr getGeolocSearchResults error: {}", e.getMessage( ), e );
+            logQueryFailure( "geolocated search", e );
             return new ArrayList<>( );
         }
         // resultList
@@ -817,11 +824,12 @@ public class SolrSearchEngine implements SearchEngine
         try
         {
             QueryResponse response = solrServer.query( query );
+            logQueryAnswered( "spell check" );
             spellCheck = response.getSpellCheckResponse( );
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            logQueryFailure( "spell check", e );
         }
 
         return spellCheck;
@@ -846,6 +854,7 @@ public class SolrSearchEngine implements SearchEngine
         try
         {
             QueryResponse response = solrServer.query( query );
+            logQueryAnswered( "suggestions" );
             SpellCheckResponse spellCheckResponse = response.getSpellCheckResponse( );
 
             if ( spellCheckResponse != null && spellCheckResponse.getCollatedResults( ) != null )
@@ -858,7 +867,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            logQueryFailure( "suggestions", e );
         }
 
         return listSuggestions;
@@ -882,6 +891,7 @@ public class SolrSearchEngine implements SearchEngine
         try
         {
             QueryResponse response = solrServer.query( query );
+            logQueryAnswered( "highlighting" );
 
             if ( response.getResults( ).size( ) == 1 )
             {
@@ -895,7 +905,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            logQueryFailure( "highlighting", e );
         }
 
         return xmlContent;
@@ -965,5 +975,43 @@ public class SolrSearchEngine implements SearchEngine
             }
         }
         return false;
+    }
+
+    /**
+     * Writes a failed query, never its text nor the message of Solr that quotes it: it is what the visitor typed
+     *
+     * @param strKind
+     *            the kind of query
+     * @param e
+     *            the exception
+     */
+    private static void logQueryFailure( String strKind, Exception e )
+    {
+        if ( e instanceof SolrException solrException && solrException.code( ) == SolrException.ErrorCode.BAD_REQUEST.code )
+        {
+            // a text that cannot be read, or a field missing in the schema: the second one is an error of configuration
+            REFUSED_QUERIES.warnWithoutException( strKind, "Solr refused a query (" + strKind + ", code 400): see the log of Solr", e );
+        }
+        else
+        {
+            String strCode = e instanceof SolrException solrException ? "code " + solrException.code( ) + ", " : "";
+            QUERY_FAILURES.errorWithoutException( strKind, "Solr did not answer a query (" + strKind + "): " + strCode + RepeatedErrorLog.describe( e ), e );
+        }
+    }
+
+    /**
+     * Tells once that Solr answers again
+     *
+     * @param strKind
+     *            the kind of query
+     */
+    private static void logQueryAnswered( String strKind )
+    {
+        long lFailures = QUERY_FAILURES.end( strKind );
+
+        if ( lFailures > 0 )
+        {
+            LOGGER.info( "Solr answers again ({}) after {} failed query(ies) on this instance", strKind, lFailures );
+        }
     }
 }
