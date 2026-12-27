@@ -33,6 +33,7 @@
  */
 package fr.paris.lutece.plugins.search.solr.web;
 
+import fr.paris.lutece.portal.service.security.AccessLoggerConstants;
 import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingCommand;
@@ -197,6 +198,7 @@ public class SolrIndexerJspBean extends PluginAdminPageJspBean
             try
             {
                 _indexingTask.run( command );
+                logAdminAction( AccessLoggerConstants.EVENT_TYPE_ACTION, "solr.runIndexing", Map.of( "command", command.getName( ) ) );
             }
             catch( RuntimeException e )
             {
