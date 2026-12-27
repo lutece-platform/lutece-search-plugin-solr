@@ -37,6 +37,9 @@ import org.apache.solr.common.SolrException;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import fr.paris.lutece.portal.service.util.RepeatedErrorLog;
 import java.io.IOException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -82,6 +85,8 @@ import jakarta.enterprise.inject.spi.CDI;
 public final class SolrIndexerService
 {
     private static final Logger LOGGER = LogManager.getLogger( );
+    private static final RepeatedErrorLog OUTAGES = new RepeatedErrorLog( LOGGER );
+    private static final String OUTAGE = "indexing";
     private static final List<SolrIndexer> INDEXERS = initIndexersList( );
     private static final String PARAM_TYPE_PAGE = "PAGE";
     /** The run of this instance holding the indexing lock, null outside of a run */
@@ -178,7 +183,7 @@ public final class SolrIndexerService
         try
         {
             writeNoCommit( solrItem, sbLogs );
-            getSolrServer( ).commit( );
+            commit( );
             heartbeat( );
         }
         catch( Exception e )
@@ -224,11 +229,11 @@ public final class SolrIndexerService
                 writeNoCommit( solrItem, sbLogs );
                 if ( count % commitSize == 0 )
                 {
-                    getSolrServer( ).commit( );
+                    commit( );
                     heartbeat( );
                 }
             }
-            getSolrServer( ).commit( );
+            commit( );
             heartbeat( );
         }
         catch( Exception e )
@@ -400,7 +405,7 @@ public final class SolrIndexerService
                 processIncrementalIndexing( run, strWebappNameEscaped );
             }
 
-            getSolrServer( ).commit( );
+            commit( );
             getSolrServer( ).optimize( );
 
             Date end = new Date( );
@@ -615,7 +620,7 @@ public final class SolrIndexerService
                 }
 
             getSolrServer( ).add( solrItem2SolrInputDocument( item ) );
-            getSolrServer( ).commit( );
+            commit( );
             heartbeat( );
 
             sbLogs.append( item.getType( ) );
@@ -706,8 +711,46 @@ public final class SolrIndexerService
             LOGGER.error( "Solr indexing error: code {}, {} (message in the journal of the indexing)", solrException.code( ), RepeatedErrorLog.describe( exception ) );
         }
         else
+            if ( isOutage( exception ) )
+            {
+                // the same error for each document, as long as Solr does not answer
+                OUTAGES.error( OUTAGE, "Solr does not answer, the documents are not indexed", exception );
+            }
+            else
+            {
+                LOGGER.error( "Solr indexing error", exception );
+            }
+    }
+
+    /**
+     * Tells if Solr could not be reached
+     *
+     * @param exception
+     *            the exception
+     * @return true if the connection failed
+     */
+    static boolean isOutage( Exception exception )
+    {
+        return ExceptionUtils.indexOfType( exception, SocketException.class ) >= 0 || ExceptionUtils.indexOfType( exception, UnknownHostException.class ) >= 0
+                || ExceptionUtils.indexOfType( exception, SocketTimeoutException.class ) >= 0;
+    }
+
+    /**
+     * Commits the index, and tells once that Solr answers again
+     *
+     * @throws SolrServerException
+     *             if Solr does not answer
+     * @throws IOException
+     *             if Solr does not answer
+     */
+    private static void commit( ) throws SolrServerException, IOException
+    {
+        getSolrServer( ).commit( );
+        long lFailures = OUTAGES.end( OUTAGE );
+
+        if ( lFailures > 0 )
         {
-            LOGGER.error( "Solr indexing error", exception );
+            LOGGER.info( "Solr answers again (indexing) after {} error(s) on this instance", lFailures );
         }
     }
 
@@ -845,7 +888,7 @@ public final class SolrIndexerService
         try
         {
             getSolrServer( ).deleteByQuery( SolrItem.FIELD_SITE + ":\"" + strSite + "\"" );
-            getSolrServer( ).commit( );
+            commit( );
             getSolrServer( ).optimize( );
             LOGGER.info( "Solr index of the site {} deleted", strSite );
         }
