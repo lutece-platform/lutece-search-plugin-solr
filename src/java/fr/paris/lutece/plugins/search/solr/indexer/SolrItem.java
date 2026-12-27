@@ -35,7 +35,8 @@ package fr.paris.lutece.plugins.search.solr.indexer;
 
 import fr.paris.lutece.plugins.leaflet.business.GeolocItem;
 import fr.paris.lutece.portal.service.search.SearchItem;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import org.apache.solr.client.solrj.beans.Field;
 import org.apache.solr.common.SolrDocument;
@@ -61,6 +62,7 @@ import java.util.Map;
  */
 public class SolrItem
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     public static final String FIELD_CONTENT = "content";
     public static final String FIELD_SITE = "site";
     public static final String FIELD_XML_CONTENT = "xml_content";
@@ -415,7 +417,7 @@ public class SolrItem
         }
         catch( IOException e )
         {
-            AppLogService.error( "SolrItem: exception during GEOJSON parsing : {} : {}", strValue, e );
+            LOGGER.error( "SolrItem: exception during GEOJSON parsing : {} : {}", strValue, e );
 
             return;
         }
@@ -424,13 +426,13 @@ public class SolrItem
 
         if ( objCoordinates.isMissingNode( ) )
         {
-            AppLogService.error( "SolrItem: missing coordinates : {}", strValue );
+            LOGGER.error( "SolrItem: missing coordinates : {}", strValue );
         }
         else
         {
             if ( !objCoordinates.isArray( ) )
             {
-                AppLogService.error( "SolrItem: coordinates not an array : {}", strValue );
+                LOGGER.error( "SolrItem: coordinates not an array : {}", strValue );
             }
             else
             {
@@ -441,14 +443,14 @@ public class SolrItem
                 {
                     if ( !it.hasNext( ) )
                     {
-                        AppLogService.error( "SolrItem: coordinates array too short : {} at element {}", strValue, Integer.toString( i ) );
+                        LOGGER.error( "SolrItem: coordinates array too short : {} at element {}", strValue, Integer.toString( i ) );
                     }
                     else
                     {
                         JsonNode node = it.next( );
                         if ( !node.isNumber( ) )
                         {
-                            AppLogService.error( "SolrItem: coordinate not a number : {} at element {}", strValue, Integer.toString( i ) );
+                            LOGGER.error( "SolrItem: coordinate not a number : {} at element {}", strValue, Integer.toString( i ) );
                         }
                         else
                         {
@@ -468,7 +470,7 @@ public class SolrItem
         }
         catch( IOException e )
         {
-            AppLogService.error( "SolrItem: Error parsing JSON: {} exception: {}", strValue, e );
+            LOGGER.error( "SolrItem: Error parsing JSON: {} exception: {}", strValue, e );
         }
         if ( geolocItem != null )
         {

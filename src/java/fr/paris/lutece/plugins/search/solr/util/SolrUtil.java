@@ -41,7 +41,8 @@ import fr.paris.lutece.portal.service.message.SiteMessage;
 import fr.paris.lutece.portal.service.message.SiteMessageException;
 import fr.paris.lutece.portal.service.message.SiteMessageService;
 import fr.paris.lutece.portal.service.search.SearchResult;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 
 import org.apache.solr.common.SolrDocument;
@@ -65,6 +66,7 @@ import jakarta.servlet.http.HttpServletRequest;
  */
 public final class SolrUtil
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final String MESSAGE_ENCODING_ERROR = "portal.search.message.encodingError";
     private static final String PROPERTY_ENCODE_URI_ENCODING = "search.encode.uri.encoding";
     private static final String DEFAULT_URI_ENCODING = "ISO-8859-1";
@@ -196,7 +198,7 @@ public final class SolrUtil
         }
         catch( UnsupportedEncodingException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
 
             if ( request != null )
             {

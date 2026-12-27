@@ -44,7 +44,8 @@ import fr.paris.lutece.portal.business.page.Page;
 import fr.paris.lutece.portal.business.page.PageHome;
 import fr.paris.lutece.portal.service.message.SiteMessageException;
 import fr.paris.lutece.portal.service.page.IPageService;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import fr.paris.lutece.util.url.UrlItem;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -58,6 +59,7 @@ import jakarta.inject.Named;
 @ApplicationScoped
 public class SolrPageIndexer implements SolrIndexer
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     public static final String RESSOURCE_PAGE = "PAGE_PAGE";
     public static final String NAME = "SolrPageIndexer";
     private static final String PARAMETER_PAGE_ID = "page_id";
@@ -103,7 +105,7 @@ public class SolrPageIndexer implements SolrIndexer
             catch( Exception e )
             {
                 lstErrors.add( PAGE_INDEXATION_ERROR + page.getId( ) + " : " + SolrIndexerService.buildErrorMessage( e ) );
-                AppLogService.error( "{}{}", PAGE_INDEXATION_ERROR, page.getId( ), e );
+                LOGGER.error( "{}{}", PAGE_INDEXATION_ERROR, page.getId( ), e );
             }
         }
 
@@ -114,7 +116,7 @@ public class SolrPageIndexer implements SolrIndexer
         catch( Exception e )
         {
             lstErrors.add( SolrIndexerService.buildErrorMessage( e ) );
-            AppLogService.error( PAGE_INDEXATION_ERROR, e );
+            LOGGER.error( PAGE_INDEXATION_ERROR, e );
         }
 
         return lstErrors;

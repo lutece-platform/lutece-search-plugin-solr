@@ -48,7 +48,8 @@ import fr.paris.lutece.plugins.search.solr.business.field.FieldHome;
 import fr.paris.lutece.plugins.search.solr.business.field.SolrFieldManager;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
 import fr.paris.lutece.portal.service.template.AppTemplateService;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.web.admin.PluginAdminPageJspBean;
 import fr.paris.lutece.portal.web.cdi.mvc.Models;
 import fr.paris.lutece.util.html.HtmlTemplate;
@@ -62,6 +63,7 @@ import fr.paris.lutece.util.html.HtmlTemplate;
 @Named
 public class SolrFieldsManagementJspBean extends PluginAdminPageJspBean
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final long serialVersionUID = 1633639212933752088L;
     ////////////////////////////////////////////////////////////////////////////
     // Constantes
@@ -182,7 +184,7 @@ public class SolrFieldsManagementJspBean extends PluginAdminPageJspBean
         }
         catch( UnsupportedEncodingException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         field.setIsFacet( request.getParameter( "isfacet" ) != null );
@@ -208,7 +210,7 @@ public class SolrFieldsManagementJspBean extends PluginAdminPageJspBean
         }
         catch( UnsupportedEncodingException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         field.setIsFacet( request.getParameter( "isfacet" ) != null );

@@ -79,7 +79,8 @@ import fr.paris.lutece.portal.service.search.SearchItem;
 import fr.paris.lutece.portal.service.search.SearchResult;
 import fr.paris.lutece.portal.service.security.LuteceUser;
 import fr.paris.lutece.portal.service.security.SecurityService;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 
 /**
@@ -90,6 +91,7 @@ import fr.paris.lutece.portal.service.util.AppPropertiesService;
 @ApplicationScoped
 public class SolrSearchEngine implements SearchEngine
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final String PROPERTY_SOLR_AUTOCOMPLETE_HANDLER = "solr.autocomplete.handler";
     private static final String PROPERTY_SOLR_SPELLCHECK_HANDLER = "solr.spellcheck.handler";
     private static final String PROPERTY_SOLR_HIGHLIGHT_PRE = "solr.highlight.pre";
@@ -203,7 +205,7 @@ public class SolrSearchEngine implements SearchEngine
             }
             catch( SolrServerException | IOException | SolrException e )
             {
-                AppLogService.error( e.getMessage( ), e );
+                LOGGER.error( e.getMessage( ), e );
             }
         }
 
@@ -243,7 +245,7 @@ public class SolrSearchEngine implements SearchEngine
                 }
                 else
                 {
-                    AppLogService.debug( "SolrSearch : ignoring non whitelisted parameter {}", entry.getKey( ) );
+                    LOGGER.debug( "SolrSearch : ignoring non whitelisted parameter {}", entry.getKey( ) );
                 }
             }
             query.setRequestHandler( SELECT_REQUEST_HANDLER );
@@ -258,7 +260,7 @@ public class SolrSearchEngine implements SearchEngine
             }
             catch( SolrServerException | IOException | SolrException e )
             {
-                AppLogService.error( e.getMessage( ), e );
+                LOGGER.error( e.getMessage( ), e );
             }
         }
 
@@ -579,7 +581,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         facetedResult.setSolrSearchResults( results );
@@ -775,7 +777,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            AppLogService.error( "Solr getGeolocSearchResults error: {}", e.getMessage( ), e );
+            LOGGER.error( "Solr getGeolocSearchResults error: {}", e.getMessage( ), e );
             return new ArrayList<>( );
         }
         // resultList
@@ -819,7 +821,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         return spellCheck;
@@ -856,7 +858,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         return listSuggestions;
@@ -893,7 +895,7 @@ public class SolrSearchEngine implements SearchEngine
         }
         catch( SolrServerException | IOException | SolrException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
         }
 
         return xmlContent;

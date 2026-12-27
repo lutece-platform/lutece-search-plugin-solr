@@ -72,7 +72,8 @@ import fr.paris.lutece.plugins.search.solr.util.SolrUtil;
 import fr.paris.lutece.portal.service.i18n.I18nService;
 import fr.paris.lutece.portal.service.message.SiteMessageException;
 import fr.paris.lutece.portal.service.search.QueryEvent;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import fr.paris.lutece.portal.util.mvc.commons.annotations.View;
 import fr.paris.lutece.portal.util.mvc.xpage.MVCApplication;
@@ -94,6 +95,7 @@ import fr.paris.lutece.util.url.UrlItem;
 @Controller( xpageName = "search-solr" )
 public class SolrSearchApp extends MVCApplication
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
 
     private static final long serialVersionUID = -2504409688612219166L;
     private static final String FULL_URL = "fullUrl";
@@ -291,7 +293,7 @@ public class SolrSearchApp extends MVCApplication
         }
         catch( JsonProcessingException e )
         {
-            AppLogService.error( e.getMessage( ), e );
+            LOGGER.error( e.getMessage( ), e );
 
             return responseJSON( EMPTY_SUGGEST_JSON );
         }
@@ -568,7 +570,7 @@ public class SolrSearchApp extends MVCApplication
                 }
                 catch( IOException e )
                 {
-                    AppLogService.error( "SolrSearchApp: error parsing geoloc JSON: {}, exception ", strJson, e );
+                    LOGGER.error( "SolrSearchApp: error parsing geoloc JSON: {}, exception ", strJson, e );
                 }
 
                 if ( geolocItem != null )

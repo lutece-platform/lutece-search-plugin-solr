@@ -39,7 +39,8 @@ import fr.paris.lutece.plugins.search.solr.service.SolrIndexingLockService;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingOrigin;
 import fr.paris.lutece.plugins.search.solr.service.SolrIndexingRun;
 import fr.paris.lutece.portal.service.daemon.Daemon;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 
 /**
@@ -49,6 +50,7 @@ import fr.paris.lutece.portal.service.util.AppPropertiesService;
  */
 public class SolrIndexerDaemon extends Daemon
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final String PROPRETY_SOLR_INCREMENTAL_INDEXING = "solr.daemon.indexer.incremental";
 
     /**
@@ -64,7 +66,7 @@ public class SolrIndexerDaemon extends Daemon
         if ( run == null )
         {
             String strSkipped = "Turn skipped: " + SolrIndexingLockService.describe( SolrIndexerService.getIndexingLock( ) );
-            AppLogService.info( "Solr indexer daemon - {}", strSkipped );
+            LOGGER.info( "Solr indexer daemon - {}", strSkipped );
             setLastRunLogs( strSkipped );
 
             return;

@@ -37,7 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLock;
 import fr.paris.lutece.plugins.search.solr.indexer.SolrIndexerService;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import jakarta.enterprise.concurrent.Asynchronous;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.spi.CDI;
@@ -54,6 +55,7 @@ import jakarta.enterprise.inject.spi.CDI;
 @ApplicationScoped
 public class SolrIndexingTask
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private final AtomicBoolean _bRunning = new AtomicBoolean( false );
     private volatile SolrIndexingCommand _command;
     private volatile SolrIndexingRun _run;
@@ -134,7 +136,7 @@ public class SolrIndexingTask
         {
             _strLogs = e.toString( );
             markFailed( );
-            AppLogService.error( "Error during solr indexation", e );
+            LOGGER.error( "Error during solr indexation", e );
         }
         finally
         {
@@ -152,7 +154,7 @@ public class SolrIndexingTask
     {
         _strLogs = e.toString( );
         markFailed( );
-        AppLogService.error( "The solr indexation could not be started", e );
+        LOGGER.error( "The solr indexation could not be started", e );
         release( );
     }
 
@@ -180,7 +182,7 @@ public class SolrIndexingTask
         }
         catch( RuntimeException e )
         {
-            AppLogService.error( "The solr indexing lock could not be released: it expires with its lease", e );
+            LOGGER.error( "The solr indexing lock could not be released: it expires with its lease", e );
         }
         finally
         {

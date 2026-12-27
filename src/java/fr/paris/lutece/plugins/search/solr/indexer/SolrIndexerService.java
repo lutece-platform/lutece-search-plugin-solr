@@ -65,7 +65,8 @@ import fr.paris.lutece.portal.service.plugin.Plugin;
 import fr.paris.lutece.portal.service.plugin.PluginService;
 import fr.paris.lutece.portal.service.search.IndexationService;
 import fr.paris.lutece.portal.service.search.SearchItem;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPathService;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import jakarta.enterprise.inject.spi.CDI;
@@ -77,6 +78,7 @@ import jakarta.enterprise.inject.spi.CDI;
  */
 public final class SolrIndexerService
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final List<SolrIndexer> INDEXERS = initIndexersList( );
     private static final String PARAM_TYPE_PAGE = "PAGE";
     /** The run of this instance holding the indexing lock, null outside of a run */
@@ -258,7 +260,7 @@ public final class SolrIndexerService
         if ( run == null )
         {
             String strRefusal = "Solr indexing not started: " + SolrIndexingLockService.describe( getLockService( ).getLock( ) ) + LOG_END_OF_LINE;
-            AppLogService.info( strRefusal );
+            LOGGER.info( strRefusal );
 
             return strRefusal;
         }
@@ -331,7 +333,7 @@ public final class SolrIndexerService
         {
             run.markFailed( );
             run.getJournal( ).append( " caught a " ).append( e.getClass( ) ).append( LOG_END_OF_LINE );
-            AppLogService.error( "Solr indexing error : {}", e.getMessage( ), e );
+            LOGGER.error( "Solr indexing error : {}", e.getMessage( ), e );
         }
         finally
         {
@@ -411,7 +413,7 @@ public final class SolrIndexerService
             sbLogs.append( "\r\n with message: " );
             sbLogs.append( e.getMessage( ) );
             sbLogs.append( "\r\n See error logs for the stacktrace.\r\n" );
-            AppLogService.error( "Indexing error : {}", e.getMessage( ), e );
+            LOGGER.error( "Indexing error : {}", e.getMessage( ), e );
         }
     }
 
@@ -684,7 +686,7 @@ public final class SolrIndexerService
         }
 
         sbLogs.append( LOG_END_OF_LINE );
-        AppLogService.error( exception.getMessage( ), exception );
+        LOGGER.error( exception.getMessage( ), exception );
     }
 
     /**
@@ -817,7 +819,7 @@ public final class SolrIndexerService
         String strSite = AppPropertiesService.getProperty( PROPERTY_SITE );
 
         sbLogs.append( "Delete site : " + strSite + "\r\n" );
-        AppLogService.info( sbLogs.toString( ) );
+        LOGGER.info( sbLogs.toString( ) );
 
         try
         {
@@ -828,7 +830,7 @@ public final class SolrIndexerService
         catch( Exception e )
         {
             run.markFailed( );
-            AppLogService.error( "Erreur lors de la suppression de l'index solr", e );
+            LOGGER.error( "Erreur lors de la suppression de l'index solr", e );
             sbLogs.append( ( e.getCause( ) != null ? e.getCause( ).toString( ) : e.toString( ) ) + "\r\n" );
         }
     }

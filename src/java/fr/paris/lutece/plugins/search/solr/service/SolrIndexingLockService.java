@@ -46,7 +46,8 @@ import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLoc
 import fr.paris.lutece.plugins.search.solr.business.indexinglock.SolrIndexingLockHome;
 import fr.paris.lutece.portal.service.plugin.Plugin;
 import fr.paris.lutece.portal.service.plugin.PluginService;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.util.sql.TransactionManager;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -64,6 +65,7 @@ import jakarta.inject.Inject;
 @ApplicationScoped
 public class SolrIndexingLockService
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     /** The name of the lock row */
     public static final String LOCK_NAME = "indexing";
     /** The maximum length of the end of the logs stored in the lock row */
@@ -160,7 +162,7 @@ public class SolrIndexingLockService
         {
             return null;
         }
-        AppLogService.info( "Solr indexing lock taken by {} for the {} command {}", INSTANCE_NAME, origin.getName( ), command.getName( ) );
+        LOGGER.info( "Solr indexing lock taken by {} for the {} command {}", INSTANCE_NAME, origin.getName( ), command.getName( ) );
 
         return run;
     }
@@ -194,7 +196,7 @@ public class SolrIndexingLockService
         if ( !SolrIndexingLockHome.heartbeat( LOCK_NAME, run.getToken( ), lNow, run.getJournalTail( LOG_TAIL_LENGTH ), plugin( ) ) )
         {
             run.markLost( );
-            AppLogService.error( "The solr indexing lock of the {} command {} started on {} is held by another run: its lease expired. This run stops.",
+            LOGGER.error( "The solr indexing lock of the {} command {} started on {} is held by another run: its lease expired. This run stops.",
                     run.getOrigin( ).getName( ), run.getCommand( ).getName( ), INSTANCE_NAME );
             return false;
         }
@@ -216,11 +218,11 @@ public class SolrIndexingLockService
         }
         if ( !SolrIndexingLockHome.release( LOCK_NAME, run.getToken( ), now( ), run.getStatus( ), run.getJournalTail( LOG_TAIL_LENGTH ), plugin( ) ) )
         {
-            AppLogService.error( "The solr indexing lock of the {} command {} started on {} was held by another run at its end",
+            LOGGER.error( "The solr indexing lock of the {} command {} started on {} was held by another run at its end",
                     run.getOrigin( ).getName( ), run.getCommand( ).getName( ), INSTANCE_NAME );
             return;
         }
-        AppLogService.info( "Solr indexing lock released by {} ({} command {}, status {})", INSTANCE_NAME, run.getOrigin( ).getName( ),
+        LOGGER.info( "Solr indexing lock released by {} ({} command {}, status {})", INSTANCE_NAME, run.getOrigin( ).getName( ),
                 run.getCommand( ).getName( ), run.getStatus( ) );
     }
 

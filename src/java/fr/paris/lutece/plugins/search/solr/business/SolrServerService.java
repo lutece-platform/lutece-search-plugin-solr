@@ -33,7 +33,8 @@
  */
 package fr.paris.lutece.plugins.search.solr.business;
 
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -48,6 +49,7 @@ import org.apache.solr.client.solrj.impl.Http2SolrClient;
 @ApplicationScoped
 public class SolrServerService
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final String PROPERTY_SOLR_SERVER_URL = "solr.server.address";
     private static final String PROPERTY_SOLR_TIMEOUT = "solr.server.timeout";
     private static final String PROPERTY_SOLR_IDLE_TIMEOUT = "solr.idle.timeout";
@@ -105,7 +107,7 @@ public class SolrServerService
     {
         String strBasicAuthUser = AppPropertiesService.getProperty( PROPERTY_SOLR_HTTP_BASIC_AUTH_USER );
         String strBasicAuthPassword = AppPropertiesService.getProperty( PROPERTY_SOLR_HTTP_BASIC_AUTH_PASSWORD );
-        AppLogService.info("Connection Solr configured on {} using http/{}", strServerUrl, ( SOLR_USE_HTTP1_1 ? "1.1" : "2" ) );
+        LOGGER.info("Connection Solr configured on {} using http/{}", strServerUrl, ( SOLR_USE_HTTP1_1 ? "1.1" : "2" ) );
         return new Http2SolrClient.Builder( strServerUrl )
                 .connectionTimeout( SOLR_CONNECTION_TIMEOUT )
                 .idleTimeout( SOLR_IDLE_TIMEOUT )
