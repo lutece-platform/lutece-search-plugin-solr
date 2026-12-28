@@ -76,6 +76,7 @@ import fr.paris.lutece.plugins.search.solr.util.SolrConstants;
 import fr.paris.lutece.plugins.search.solr.util.SolrUtil;
 import fr.paris.lutece.portal.business.page.Page;
 import fr.paris.lutece.portal.service.search.SearchEngine;
+import fr.paris.lutece.portal.service.search.SearchEngineException;
 import fr.paris.lutece.portal.service.search.SearchItem;
 import fr.paris.lutece.portal.service.search.SearchResult;
 import fr.paris.lutece.portal.service.security.LuteceUser;
@@ -210,6 +211,7 @@ public class SolrSearchEngine implements SearchEngine
             catch( SolrServerException | IOException | SolrException e )
             {
                 logQueryFailure( "search", e );
+                throw new SearchEngineException( "Solr gave no result to a search", e, isQueryRefused( e ) );
             }
         }
 
@@ -588,6 +590,8 @@ public class SolrSearchEngine implements SearchEngine
         catch( SolrServerException | IOException | SolrException e )
         {
             logQueryFailure( "faceted search", e );
+            facetedResult.setQueryRefused( isQueryRefused( e ) );
+            facetedResult.setSearchUnavailable( !isQueryRefused( e ) );
         }
 
         facetedResult.setSolrSearchResults( results );
@@ -987,7 +991,7 @@ public class SolrSearchEngine implements SearchEngine
      */
     private static void logQueryFailure( String strKind, Exception e )
     {
-        if ( e instanceof SolrException solrException && solrException.code( ) == SolrException.ErrorCode.BAD_REQUEST.code )
+        if ( isQueryRefused( e ) )
         {
             // a text that cannot be read, or a field missing in the schema: the second one is an error of configuration
             REFUSED_QUERIES.warnWithoutException( strKind, "Solr refused a query (" + strKind + ", code 400): see the log of Solr", e );
@@ -997,6 +1001,18 @@ public class SolrSearchEngine implements SearchEngine
             String strCode = e instanceof SolrException solrException ? "code " + solrException.code( ) + ", " : "";
             QUERY_FAILURES.errorWithoutException( strKind, "Solr did not answer a query (" + strKind + "): " + strCode + RepeatedErrorLog.describe( e ), e );
         }
+    }
+
+    /**
+     * Tells a query that Solr refuses from a Solr server that does not answer
+     *
+     * @param e
+     *            the exception
+     * @return true if Solr refused the query
+     */
+    private static boolean isQueryRefused( Exception e )
+    {
+        return e instanceof SolrException solrException && solrException.code( ) == SolrException.ErrorCode.BAD_REQUEST.code;
     }
 
     /**

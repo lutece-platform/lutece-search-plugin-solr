@@ -111,6 +111,7 @@ public class SolrSearchApp extends MVCApplication
     private static final String PROPERTY_ONLY_FACTES = "solr.onlyFacets";
     private static final String PROPERTY_SOLR_RESPONSE_MAX = "solr.reponse.max";
     private static final int SOLR_RESPONSE_MAX = Integer.parseInt( AppPropertiesService.getProperty( PROPERTY_SOLR_RESPONSE_MAX, "50" ) );
+    private static final String MESSAGE_SEARCH_UNAVAILABLE = "search.solr.message.searchUnavailable";
     private static final String MESSAGE_INVALID_SEARCH_TERMS = "portal.search.message.invalidSearchTerms";
     private static final int DEFAULT_RESULTS_PER_PAGE = 10;
     private static final String DEFAULT_PAGE_INDEX = "1";
@@ -438,6 +439,16 @@ public class SolrSearchApp extends MVCApplication
         SolrFacetedResult facetedResult = engine.getFacetedSearchResults( strQuery, new String [] {conf.getFieldList()}, facetQuery, sort, order, nLimit, Integer.parseInt( strCurrentPageIndex ),
                 nItemsPerPage, SOLR_SPELLCHECK );
         List<SolrSearchResult> listResults = facetedResult.getSolrSearchResults( );
+
+        if ( facetedResult.isQueryRefused( ) && !ALL_SEARCH_QUERY.equals( strQuery ) )
+        {
+            strError = I18nService.getLocalizedString( MESSAGE_INVALID_SEARCH_TERMS, locale );
+        }
+        else if ( facetedResult.isQueryRefused( ) || facetedResult.isSearchUnavailable( ) )
+        {
+            // an empty list would tell the visitor that nothing matches
+            strError = I18nService.getLocalizedString( MESSAGE_SEARCH_UNAVAILABLE, locale );
+        }
 
         List<HashMap<String, Object>> points = null;
         if ( conf.getExtraMappingQuery( ) )

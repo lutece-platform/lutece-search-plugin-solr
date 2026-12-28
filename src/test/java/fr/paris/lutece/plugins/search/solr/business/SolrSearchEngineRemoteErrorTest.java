@@ -50,6 +50,7 @@ import org.apache.solr.client.solrj.impl.BaseHttpSolrClient;
 import org.apache.solr.common.util.NamedList;
 import org.junit.jupiter.api.Test;
 
+import fr.paris.lutece.portal.service.search.SearchEngineException;
 import fr.paris.lutece.test.LuteceTestCase;
 import fr.paris.lutece.test.mocks.MockHttpServletRequest;
 
@@ -63,11 +64,12 @@ public class SolrSearchEngineRemoteErrorTest extends LuteceTestCase
     private static final class RefusingSolrClient extends SolrClient
     {
         private static final long serialVersionUID = 1L;
+        private static int _nStatus = 400;
 
         @Override
         public NamedList<Object> request( SolrRequest<?> request, String collection )
         {
-            throw new BaseHttpSolrClient.RemoteSolrException( "http://solr/solr/lutece", 400, "undefined field e2e_unknown_s", null );
+            throw new BaseHttpSolrClient.RemoteSolrException( "http://solr/solr/lutece", _nStatus, "undefined field e2e_unknown_s", null );
         }
 
         @Override
@@ -107,15 +109,40 @@ public class SolrSearchEngineRemoteErrorTest extends LuteceTestCase
 
         assertNotNull( result );
         assertTrue( result.getSolrSearchResults( ).isEmpty( ) );
+        assertTrue( result.isQueryRefused( ) );
+        assertFalse( result.isSearchUnavailable( ) );
     }
 
     /**
-     * Site search (SearchEngine of the core, page=search): empty list instead of an exception
+     * Solr behind a proxy in maintenance: the empty result is told apart from a search that matches nothing
      */
     @Test
-    public void testSiteSearchRefusedBySolrGivesAnEmptyList( ) throws Exception
+    public void testFacetedSearchTellsThatSolrIsUnavailable( ) throws Exception
     {
-        assertTrue( engineWithRefusingSolr( ).getSearchResults( "test", new MockHttpServletRequest( ) ).isEmpty( ) );
+        RefusingSolrClient._nStatus = 503;
+        try
+        {
+            SolrFacetedResult result = engineWithRefusingSolr( ).getFacetedSearchResults( "test", null, null, null, 100, 1, 10, false );
+
+            assertTrue( result.isSearchUnavailable( ) );
+            assertFalse( result.isQueryRefused( ) );
+        }
+        finally
+        {
+            RefusingSolrClient._nStatus = 400;
+        }
+    }
+
+    /**
+     * Site search (SearchEngine of the core, page=search): the core is told that the query is refused
+     */
+    @Test
+    public void testSiteSearchRefusedBySolrIsToldToTheCore( ) throws Exception
+    {
+        SolrSearchEngine engine = engineWithRefusingSolr( );
+
+        SearchEngineException e = assertThrows( SearchEngineException.class, ( ) -> engine.getSearchResults( "test", new MockHttpServletRequest( ) ) );
+        assertTrue( e.isQueryRefused( ) );
     }
 
     /**

@@ -64,6 +64,47 @@ public class SolrFacetedResult
 
     private int _nCount;
 
+    private boolean _bQueryRefused;
+    private boolean _bSearchUnavailable;
+
+    /**
+     * Tells that Solr refused the query : the empty list does not mean that nothing matches
+     * 
+     * @return true if Solr refused the query
+     */
+    public boolean isQueryRefused( )
+    {
+        return _bQueryRefused;
+    }
+
+    /**
+     * @param bQueryRefused
+     *            true if Solr refused the query
+     */
+    public void setQueryRefused( boolean bQueryRefused )
+    {
+        _bQueryRefused = bQueryRefused;
+    }
+
+    /**
+     * Tells that Solr did not answer : the empty list does not mean that nothing matches
+     * 
+     * @return true if Solr did not answer
+     */
+    public boolean isSearchUnavailable( )
+    {
+        return _bSearchUnavailable;
+    }
+
+    /**
+     * @param bSearchUnavailable
+     *            true if Solr did not answer
+     */
+    public void setSearchUnavailable( boolean bSearchUnavailable )
+    {
+        _bSearchUnavailable = bSearchUnavailable;
+    }
+
     /**
      * Items count
      * 
