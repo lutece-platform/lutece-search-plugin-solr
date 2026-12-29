@@ -144,7 +144,8 @@ public final class SolrIndexerService
         }
         catch( Exception e )
         {
-            printIndexMessage( e, sbLogs );
+            sbLogs.append( "\r\nDocument : " ).append( solrItem.getUid( ) );
+            printIndexMessage( e, sbLogs, "document " + solrItem.getUid( ) );
         }
     }
 
@@ -407,7 +408,7 @@ public final class SolrIndexerService
         {
             run.markFailed( );
             run.getJournal( ).append( " caught a " ).append( e.getClass( ) ).append( LOG_END_OF_LINE );
-            logIndexingError( e );
+            logIndexingError( e, null );
         }
         finally
         {
@@ -487,7 +488,7 @@ public final class SolrIndexerService
             sbLogs.append( "\r\n with message: " );
             sbLogs.append( e.getMessage( ) );
             sbLogs.append( "\r\n See error logs for the stacktrace.\r\n" );
-            logIndexingError( e );
+            logIndexingError( e, null );
         }
     }
 
@@ -694,7 +695,7 @@ public final class SolrIndexerService
             sbLogs.append( e.getMessage( ) )
                     .append( ( e.getCause( ) != null ) ? ( " : " + e.getCause( ).getMessage( ) ) : SolrConstants.CONSTANT_EMPTY_STRING );
             sbLogs.append( LOG_END_OF_LINE );
-            logIndexingError( e );
+            logIndexingError( e, "indexer " + action.getIndexerName( ) + ", document " + action.getIdDocument( ) );
         }
     }
 
@@ -778,6 +779,21 @@ public final class SolrIndexerService
      */
     private static void printIndexMessage( Exception exception, StringBuilder sbLogs )
     {
+        printIndexMessage( exception, sbLogs, null );
+    }
+
+    /**
+     * Adds the exception into the buffer and the StringBuffer
+     * 
+     * @param exception
+     *            Exception to report
+     * @param sbLogs
+     *            StringBuilder to write to
+     * @param strWhat
+     *            what is not indexed, null when it is not known
+     */
+    private static void printIndexMessage( Exception exception, StringBuilder sbLogs, String strWhat )
+    {
         sbLogs.append( LOG_ERROR );
         sbLogs.append( exception.getMessage( ) );
 
@@ -788,21 +804,27 @@ public final class SolrIndexerService
         }
 
         sbLogs.append( LOG_END_OF_LINE );
-        logIndexingError( exception );
+        logIndexingError( exception, strWhat );
     }
 
     /**
      * Writes an indexing error. A refusal of Solr is written without its message, that quotes the value of the field: it is in the journal of the indexing
      *
+     * The same error for several documents is counted: the journal of the indexing has the line of each document
+     *
      * @param exception
      *            the exception
+     * @param strWhat
+     *            what is not indexed, null when it is not known
      */
-    private static void logIndexingError( Exception exception )
+    private static void logIndexingError( Exception exception, String strWhat )
     {
+        String strSubject = strWhat == null ? "" : " (" + strWhat + ")";
         SolrException solrException = ExceptionUtils.throwableOfType( exception, SolrException.class );
         if ( solrException != null )
         {
-            LOGGER.error( "Solr indexing error: code {}, {} (message in the journal of the indexing)", solrException.code( ), RepeatedErrorLog.describe( exception ) );
+            OUTAGES.errorWithoutException( "solr.refused." + solrException.code( ), "Solr refuses a document" + strSubject + ": code " + solrException.code( ) + ", "
+                    + RepeatedErrorLog.describe( exception ) + " (message in the journal of the indexing)" );
         }
         else
             if ( isOutage( exception ) )
@@ -812,7 +834,7 @@ public final class SolrIndexerService
             }
             else
             {
-                LOGGER.error( "Solr indexing error", exception );
+                OUTAGES.error( "solr.error." + exception.getClass( ).getName( ), "Solr indexing error" + strSubject, exception );
             }
     }
 
