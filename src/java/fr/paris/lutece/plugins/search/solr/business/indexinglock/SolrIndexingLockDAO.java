@@ -117,7 +117,8 @@ public class SolrIndexingLockDAO implements ISolrIndexingLockDAO
         if ( load( strLockName, plugin ) == null )
         {
             // not a concurrent insert: without its row the lock would look held by another run for ever
-            throw new AppException( "The row of the indexing lock " + strLockName + " cannot be created" );
+            throw new AppException( "The row of the indexing lock " + strLockName + " cannot be created: its insert is refused by a constraint,"
+                    + " written in the logs by the debug level of lutece.debug.sql.solr" );
         }
     }
 
