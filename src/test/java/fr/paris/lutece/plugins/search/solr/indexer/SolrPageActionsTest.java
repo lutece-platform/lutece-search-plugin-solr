@@ -127,4 +127,40 @@ public class SolrPageActionsTest extends LuteceTestCase
         assertTrue( SolrIndexerService.removePageActions( List.of( ), PluginService.getPlugin( SolrPlugin.PLUGIN_NAME ), sbLogs ).isEmpty( ) );
         assertEquals( 0, sbLogs.length( ) );
     }
+
+    /**
+     * Of the identical actions of a resource, only the last one is left. Another task or another resource is not a repetition, and the actions without
+     * indexer stay.
+     */
+    @Test
+    public void testRepeatedActionsAreDoneOnce( )
+    {
+        Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
+        String strType = SolrIndexerService.getIndexers( ).stream( ).flatMap( indexer -> indexer.getResourcesName( ).stream( ) )
+                .filter( type -> !SolrIndexerService.isProcessedByModule( type ) ).findFirst( ).orElseThrow( );
+        SolrIndexerAction first = createAction( "5", strType, plugin );
+        SolrIndexerAction otherResource = createAction( "6", strType, plugin );
+        SolrIndexerAction last = createAction( "5", strType, plugin );
+        SolrIndexerAction unknown1 = createAction( "5", TYPE_WITHOUT_INDEXER, plugin );
+        SolrIndexerAction unknown2 = createAction( "5", TYPE_WITHOUT_INDEXER, plugin );
+        SolrIndexerAction deletion = createAction( "5", strType, plugin );
+        deletion.setIdTask( IndexerAction.TASK_DELETE );
+        StringBuilder sbLogs = new StringBuilder( );
+
+        try
+        {
+            List<SolrIndexerAction> listLeft = SolrIndexerService
+                    .removeRepeatedActions( List.of( first, otherResource, last, unknown1, unknown2, deletion ), plugin, sbLogs );
+
+            assertEquals( List.of( otherResource, last, unknown1, unknown2, deletion ), listLeft );
+            assertNull( SolrIndexerActionHome.findByPrimaryKey( first.getIdAction( ), plugin ) );
+            assertNotNull( SolrIndexerActionHome.findByPrimaryKey( last.getIdAction( ), plugin ) );
+            assertTrue( sbLogs.toString( ).startsWith( "1 repeated action(s) removed" ) );
+        }
+        finally
+        {
+            List.of( first, otherResource, last, unknown1, unknown2, deletion )
+                    .forEach( action -> SolrIndexerActionHome.remove( action.getIdAction( ), plugin ) );
+        }
+    }
 }

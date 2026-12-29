@@ -41,8 +41,10 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Map;
@@ -560,7 +562,8 @@ public final class SolrIndexerService
         sbLogs.append( "\r\nIncremental Indexing ...\r\n" );
 
         // incremental indexing
-        Collection<SolrIndexerAction> actions = removePageActions( SolrIndexerActionHome.getList( plugin ), plugin, sbLogs );
+        List<SolrIndexerAction> actions = removeRepeatedActions(
+                removePageActions( SolrIndexerActionHome.getList( plugin ), plugin, sbLogs ), plugin, sbLogs );
 
         for ( SolrIndexerAction action : actions )
         {
@@ -621,6 +624,56 @@ public final class SolrIndexerService
         }
 
         return listActions;
+    }
+
+    /**
+     * Keeps the last action of each group of identical ones (same resource, same task), and removes the others: a resource changed several times since the
+     * last indexing is read and sent once. The action kept leaves the table when it is done, and an action created meanwhile is not in the list: no change
+     * is lost. The actions without indexer and the ones that a module processes itself are not touched.
+     *
+     * @param actions
+     *            the actions of the incremental indexing
+     * @param plugin
+     *            the plugin
+     * @param sbLogs
+     *            the journal of the indexing
+     * @return the actions left to process, in the same order
+     */
+    static List<SolrIndexerAction> removeRepeatedActions( Collection<SolrIndexerAction> actions, Plugin plugin, StringBuilder sbLogs )
+    {
+        Map<List<Object>, Integer> mapLastActions = new HashMap<>( );
+        for ( SolrIndexerAction action : actions )
+        {
+            mapLastActions.merge( actionKey( action ), action.getIdAction( ), Math::max );
+        }
+
+        List<SolrIndexerAction> listActions = new ArrayList<>( );
+        int nRepeated = 0;
+        for ( SolrIndexerAction action : actions )
+        {
+            if ( mapLastActions.get( actionKey( action ) ) == action.getIdAction( ) || findSolrIndexer( action.getTypeResource( ) ) == null
+                    || isProcessedByModule( action.getTypeResource( ) ) )
+            {
+                listActions.add( action );
+            }
+            else
+            {
+                SolrIndexerActionHome.remove( action.getIdAction( ), plugin );
+                nRepeated++;
+            }
+        }
+
+        if ( nRepeated > 0 )
+        {
+            sbLogs.append( nRepeated ).append( " repeated action(s) removed: each resource is indexed once" ).append( LOG_END_OF_LINE );
+        }
+
+        return listActions;
+    }
+
+    private static List<Object> actionKey( SolrIndexerAction action )
+    {
+        return Arrays.asList( action.getTypeResource( ), action.getIdDocument( ), action.getIdPortlet( ), action.getIdTask( ) );
     }
 
     private static void processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped, StringBuilder sbLogs )
