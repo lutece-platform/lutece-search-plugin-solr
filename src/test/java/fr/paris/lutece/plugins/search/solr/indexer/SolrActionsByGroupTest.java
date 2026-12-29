@@ -36,7 +36,9 @@ package fr.paris.lutece.plugins.search.solr.indexer;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.solr.client.solrj.SolrServerException;
 import org.junit.jupiter.api.AfterEach;
@@ -60,6 +62,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
 
     private final List<SolrIndexerAction> _listActions = new ArrayList<>( );
     private int _nCommits;
+    private StringBuilder _sbLogs = new StringBuilder( );
 
     private static Plugin solr( )
     {
@@ -70,13 +73,20 @@ public class SolrActionsByGroupTest extends LuteceTestCase
     {
         for ( int i = 0; i < nActions; i++ )
         {
-            SolrIndexerAction action = new SolrIndexerAction( );
-            action.setIdDocument( String.valueOf( i ) );
-            action.setIdPortlet( -1 );
-            action.setIdTask( IndexerAction.TASK_MODIFY );
-            action.setTypeResource( "GROUP" );
-            _listActions.add( SolrIndexerActionHome.findByPrimaryKey( SolrIndexerActionHome.create( action, solr( ) ), solr( ) ) );
+            createAction( String.valueOf( i ), IndexerAction.TASK_MODIFY );
         }
+    }
+
+    private SolrIndexerAction createAction( String strIdDocument, int nIdTask )
+    {
+        SolrIndexerAction action = new SolrIndexerAction( );
+        action.setIdDocument( strIdDocument );
+        action.setIdPortlet( -1 );
+        action.setIdTask( nIdTask );
+        action.setTypeResource( "GROUP" );
+        SolrIndexerAction created = SolrIndexerActionHome.findByPrimaryKey( SolrIndexerActionHome.create( action, solr( ) ), solr( ) );
+        _listActions.add( created );
+        return created;
     }
 
     @AfterEach
@@ -86,6 +96,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
         // one instance for all the tests of the class
         _listActions.clear( );
         _nCommits = 0;
+        _sbLogs = new StringBuilder( );
     }
 
     /**
@@ -101,7 +112,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
     {
         createActions( nActions );
         _nCommits = 0;
-        SolrIndexerService.processByGroup( _listActions, nCommitSize, action -> true, ( ) -> _nCommits++, LOCK_HELD, solr( ) );
+        SolrIndexerService.processByGroup( _listActions, nCommitSize, action -> true, ( ) -> _nCommits++, LOCK_HELD, solr( ), _sbLogs );
         assertTrue( left( ).isEmpty( ) );
         _listActions.clear( );
         return _nCommits;
@@ -122,7 +133,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
     public void testActionsStayUntilTheCommit( ) throws Exception
     {
         createActions( 3 );
-        SolrIndexerService.processByGroup( _listActions, 3, action -> true, ( ) -> assertEquals( 3, left( ).size( ) ), LOCK_HELD, solr( ) );
+        SolrIndexerService.processByGroup( _listActions, 3, action -> true, ( ) -> assertEquals( 3, left( ).size( ) ), LOCK_HELD, solr( ), _sbLogs );
         assertTrue( left( ).isEmpty( ) );
     }
 
@@ -135,7 +146,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
             {
                 throw new SolrServerException( "no answer" );
             }
-        }, LOCK_HELD, solr( ) ) );
+        }, LOCK_HELD, solr( ), _sbLogs ) );
         assertEquals( List.of( "2", "3", "4" ), left( ) );
     }
 
@@ -143,9 +154,66 @@ public class SolrActionsByGroupTest extends LuteceTestCase
     public void testRefusedDocumentLeavesOnlyItsAction( ) throws Exception
     {
         createActions( 5 );
-        SolrIndexerService.processByGroup( _listActions, 3, action -> !"1".equals( action.getIdDocument( ) ), ( ) -> _nCommits++, LOCK_HELD, solr( ) );
+        SolrIndexerService.processByGroup( _listActions, 3, action -> !"1".equals( action.getIdDocument( ) ), ( ) -> _nCommits++, LOCK_HELD, solr( ), _sbLogs );
         assertEquals( List.of( "1" ), left( ) );
         assertEquals( 2, _nCommits );
+    }
+
+    /**
+     * Sent alone, the resource would be removed by its deletion at the next run. Both wait, and the next run does them in their order.
+     */
+    @Test
+    public void testSendingWaitsForTheFailedDeletionOfItsResource( ) throws Exception
+    {
+        createAction( "1", IndexerAction.TASK_DELETE );
+        createAction( "2", IndexerAction.TASK_DELETE );
+        createAction( "1", IndexerAction.TASK_CREATE );
+        createAction( "2", IndexerAction.TASK_CREATE );
+        Set<String> setIndex = new HashSet<>( );
+
+        // groups of two: the sending waits also in the next group
+        SolrIndexerService.processByGroup( _listActions, 2,
+                action -> !( "1".equals( action.getIdDocument( ) ) && action.getIdTask( ) == IndexerAction.TASK_DELETE ) && process( action, setIndex ),
+                ( ) -> _nCommits++, LOCK_HELD, solr( ), _sbLogs );
+
+        assertEquals( List.of( "1", "1" ), left( ) );
+        assertEquals( Set.of( "2" ), setIndex );
+        assertEquals( "Sending of the resource GROUP #1 left for the next indexing: its deletion is not done", _sbLogs.toString( ).trim( ) );
+
+        List<SolrIndexerAction> listNextRun = SolrIndexerActionHome.getList( solr( ) ).stream( ).filter( action -> "GROUP".equals( action.getTypeResource( ) ) )
+                .toList( );
+        SolrIndexerService.processByGroup( listNextRun, 2, action -> process( action, setIndex ), ( ) -> _nCommits++, LOCK_HELD, solr( ), _sbLogs );
+        assertTrue( left( ).isEmpty( ) );
+        assertEquals( Set.of( "1", "2" ), setIndex, "the document is there at the end" );
+    }
+
+    /**
+     * Does an action on an index kept in memory
+     */
+    private static boolean process( SolrIndexerAction action, Set<String> setIndex )
+    {
+        if ( action.getIdTask( ) == IndexerAction.TASK_DELETE )
+        {
+            setIndex.remove( action.getIdDocument( ) );
+        }
+        else
+        {
+            setIndex.add( action.getIdDocument( ) );
+        }
+        return true;
+    }
+
+    /**
+     * The sending of a resource that no longer exists may always fail: its deletion is done
+     */
+    @Test
+    public void testDeletionDoesNotWaitForAFailedSending( ) throws Exception
+    {
+        SolrIndexerAction sending = createAction( "1", IndexerAction.TASK_MODIFY );
+        SolrIndexerAction deletion = createAction( "1", IndexerAction.TASK_DELETE );
+        SolrIndexerService.processByGroup( _listActions, 10, action -> action != sending, ( ) -> _nCommits++, LOCK_HELD, solr( ), _sbLogs );
+        assertNotNull( SolrIndexerActionHome.findByPrimaryKey( sending.getIdAction( ), solr( ) ) );
+        assertNull( SolrIndexerActionHome.findByPrimaryKey( deletion.getIdAction( ), solr( ) ) );
     }
 
     /**
@@ -160,7 +228,7 @@ public class SolrActionsByGroupTest extends LuteceTestCase
             {
                 throw new IllegalStateException( "lock lost" );
             }
-        }, solr( ) ) );
+        }, solr( ), _sbLogs ) );
         assertEquals( 3, left( ).size( ) );
     }
 }

@@ -45,10 +45,12 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import org.apache.commons.collections.CollectionUtils;
@@ -568,7 +570,7 @@ public final class SolrIndexerService
                 removePageActions( SolrIndexerActionHome.getList( plugin ), plugin, sbLogs ), plugin, sbLogs );
 
         processByGroup( actions, AppPropertiesService.getPropertyInt( PROPERTY_COMMIT_SIZE, DEFAULT_COMMIT_SIZE ),
-                action -> processIndexingAction( action, strWebappNameEscaped, sbLogs ), SolrIndexerService::commit, ( ) -> checkpoint( run ), plugin );
+                action -> processIndexingAction( action, strWebappNameEscaped, sbLogs ), SolrIndexerService::commit, ( ) -> checkpoint( run ), plugin, sbLogs );
 
         // reindexing all pages.
         getSolrServer( ).deleteByQuery( SearchItem.FIELD_TYPE + ":" + PARAM_TYPE_PAGE + " AND " + SearchItem.FIELD_UID + ":" + strWebappNameEscaped
@@ -606,6 +608,11 @@ public final class SolrIndexerService
      * Processes the actions of the incremental indexing, with one commit for a group of actions. The actions of a group leave the table after the commit
      * that covers them, if the run still holds the lock: when the commit fails or the lock is lost, the run stops and they stay, to be done again by the
      * next one. An action that is not done stays too, without preventing the others of its group from leaving.
+     * <p>
+     * When a deletion is not done, the next sendings of the same resource wait with it: done alone, they would be undone by the deletion at the next run. The
+     * contrary is not needed: a sending writes the resource as it is when it is done, so a deletion does not wait for a sending that failed, which may never
+     * succeed when the resource no longer exists.
+     * </p>
      *
      * @param actions
      *            the actions
@@ -619,24 +626,40 @@ public final class SolrIndexerService
      *            renews the lock, and throws an exception when it is lost
      * @param plugin
      *            the plugin
+     * @param sbLogs
+     *            the journal of the indexing, names the resources whose sending waits
      * @throws SolrServerException
      *             if Solr does not answer to a commit
      * @throws IOException
      *             if Solr does not answer to a commit
      */
     static void processByGroup( List<SolrIndexerAction> actions, int nCommitSize, Predicate<SolrIndexerAction> processing, GroupCommit commit,
-            Runnable checkpoint, Plugin plugin ) throws SolrServerException, IOException
+            Runnable checkpoint, Plugin plugin, StringBuilder sbLogs ) throws SolrServerException, IOException
     {
         List<SolrIndexerAction> listDone = new ArrayList<>( );
+        Set<List<Object>> setDeletionsNotDone = new HashSet<>( );
         int nCount = 0;
 
         for ( SolrIndexerAction action : actions )
         {
             checkpoint.run( );
-            if ( processing.test( action ) )
+            List<Object> resource = Arrays.asList( action.getTypeResource( ), action.getIdDocument( ) );
+            boolean bDeletion = action.getIdTask( ) == IndexerAction.TASK_DELETE;
+            if ( !bDeletion && setDeletionsNotDone.contains( resource ) )
             {
-                listDone.add( action );
+                sbLogs.append( "Sending of the resource " ).append( action.getTypeResource( ) ).append( " #" ).append( action.getIdDocument( ) )
+                        .append( " left for the next indexing: its deletion is not done" ).append( LOG_END_OF_LINE );
             }
+            else
+                if ( processing.test( action ) )
+                {
+                    listDone.add( action );
+                }
+                else
+                    if ( bDeletion && !isProcessedByModule( action.getTypeResource( ) ) )
+                    {
+                        setDeletionsNotDone.add( resource );
+                    }
             nCount++;
 
             if ( nCount % Math.max( nCommitSize, 1 ) == 0 || nCount == actions.size( ) )
