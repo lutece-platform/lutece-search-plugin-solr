@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import fr.paris.lutece.plugins.search.solr.service.SolrPlugin;
 import fr.paris.lutece.portal.service.plugin.Plugin;
 import fr.paris.lutece.portal.service.plugin.PluginService;
+import fr.paris.lutece.portal.service.util.AppException;
 import fr.paris.lutece.test.LuteceTestCase;
 
 /**
@@ -120,6 +121,12 @@ public class SolrIndexingLockBusinessTest extends LuteceTestCase
         assertTrue( stored.isHeld( ) );
         assertTrue( stored.getOwnerToken( ).startsWith( "token-" ) );
         assertEquals( "host-" + stored.getOwnerToken( ), stored.getOwnerInstance( ) );
+    }
+
+    @Test
+    public void testRowThatCannotBeCreatedIsAnError( )
+    {
+        assertThrows( AppException.class, ( ) -> SolrIndexingLockHome.acquire( lock( null, "A", 1_000_000L ), 1_000_000L - LEASE, plugin( ) ) );
     }
 
     @Test

@@ -97,7 +97,7 @@ public class SolrIndexingLockDAO implements ISolrIndexingLockDAO
 
     /**
      * Creates the lock row. Another instance may create it at the same time: the primary key rejects the second
-     * insert, ignored as long as the row exists afterwards.
+     * insert, which is expected and not logged as an error. Any other SQL error is thrown.
      *
      * @param strLockName
      *            the lock name
@@ -109,14 +109,15 @@ public class SolrIndexingLockDAO implements ISolrIndexingLockDAO
         try ( DAOUtil daoUtil = new DAOUtil( SQL_QUERY_INSERT, plugin ) )
         {
             daoUtil.setString( 1, strLockName );
-            daoUtil.executeUpdate( );
-        }
-        catch( AppException e )
-        {
-            if ( load( strLockName, plugin ) == null )
+            if ( daoUtil.executeUpdateUnlessConstraintViolation( ) )
             {
-                throw e;
+                return;
             }
+        }
+        if ( load( strLockName, plugin ) == null )
+        {
+            // not a concurrent insert: without its row the lock would look held by another run for ever
+            throw new AppException( "The row of the indexing lock " + strLockName + " cannot be created" );
         }
     }
 
