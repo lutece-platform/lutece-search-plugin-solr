@@ -148,6 +148,18 @@ public final class SolrIndexerService
         }
     }
 
+    /**
+     * Sends a document to Solr, without commit
+     *
+     * @param solrItem
+     *            the document
+     * @param sbLogs
+     *            the journal of the indexing
+     * @throws SolrServerException
+     *             if Solr does not answer
+     * @throws IOException
+     *             if Solr does not answer
+     */
     private static void add( SolrItem solrItem, StringBuilder sbLogs ) throws SolrServerException, IOException
     {
         sbLogs.append( "Indexing " );
@@ -837,17 +849,25 @@ public final class SolrIndexerService
     }
 
     /**
-     * Find the indexer of the resource parameter
-     * 
-     * @param strResourceName
-     *            the name of the resource to index
-     * @return the indexer of the resource
+     * Tells whether the actions of a type are processed by the module that creates them
+     *
+     * @param strType
+     *            the type of the resource of an action
+     * @return true if the incremental indexing must leave them in the queue
+     * @see SolrIndexer#getTypesProcessedByModule()
      */
     static boolean isProcessedByModule( String strType )
     {
         return INDEXERS.stream( ).anyMatch( indexer -> indexer.getTypesProcessedByModule( ).contains( strType ) );
     }
 
+    /**
+     * Find the indexer of the resource parameter
+     * 
+     * @param strResourceName
+     *            the name of the resource to index
+     * @return the indexer of the resource
+     */
     private static SolrIndexer findSolrIndexer( String strResourceName )
     {
         for ( SolrIndexer indexer : INDEXERS )
