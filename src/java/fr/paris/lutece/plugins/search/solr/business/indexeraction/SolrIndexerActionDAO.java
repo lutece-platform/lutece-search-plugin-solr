@@ -58,6 +58,8 @@ public class SolrIndexerActionDAO implements ISolrIndexerActionDAO
     private static final String SQL_QUERY_DELETE = "DELETE FROM solr_indexer_action WHERE id_action = ? ";
     private static final String SQL_QUERY_TRUNCATE = "DELETE FROM solr_indexer_action  ";
     private static final String SQL_QUERY_UPDATE = "UPDATE solr_indexer_action SET id_action=?,id_document=?,id_task=?,type_ressource=?,id_portlet=? WHERE id_action = ? ";
+    // the tasks of a resource are done in the order they were asked
+    private static final String SQL_ORDER = " ORDER BY id_action";
     private static final String SQL_QUERY_SELECT = "SELECT id_action,id_document,id_task,type_ressource,id_portlet" + " FROM solr_indexer_action  ";
     private static final String SQL_FILTER_ID_TASK = " id_task = ? ";
 
@@ -165,7 +167,7 @@ public class SolrIndexerActionDAO implements ISolrIndexerActionDAO
             listStrFilter.add( SQL_FILTER_ID_TASK );
         }
 
-        String strSQL = buildRequestWithFilter( SQL_QUERY_SELECT, listStrFilter, null );
+        String strSQL = buildRequestWithFilter( SQL_QUERY_SELECT, listStrFilter, SQL_ORDER );
 
         try ( DAOUtil daoUtil = new DAOUtil( strSQL, plugin ) )
         {
@@ -199,7 +201,7 @@ public class SolrIndexerActionDAO implements ISolrIndexerActionDAO
     public List<SolrIndexerAction> selectList( Plugin plugin )
     {
         List<SolrIndexerAction> indexerActionList = new ArrayList<>( );
-        try ( DAOUtil daoUtil = new DAOUtil( SQL_QUERY_SELECT, plugin ) )
+        try ( DAOUtil daoUtil = new DAOUtil( SQL_QUERY_SELECT + SQL_ORDER, plugin ) )
         {
             daoUtil.executeQuery( );
             while ( daoUtil.next( ) )

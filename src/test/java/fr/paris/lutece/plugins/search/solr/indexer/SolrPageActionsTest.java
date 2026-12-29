@@ -53,12 +53,20 @@ public class SolrPageActionsTest extends LuteceTestCase
 {
     private static final String TYPE_WITHOUT_INDEXER = "TYPE_WITHOUT_INDEXER";
 
+    private static final String TYPE = SolrIndexerService.getIndexers( ).stream( ).flatMap( indexer -> indexer.getResourcesName( ).stream( ) )
+            .filter( type -> !SolrIndexerService.isProcessedByModule( type ) ).findFirst( ).orElseThrow( );
+
     private static SolrIndexerAction createAction( String strIdDocument, String strType, Plugin plugin )
+    {
+        return createAction( strIdDocument, strType, IndexerAction.TASK_MODIFY, plugin );
+    }
+
+    private static SolrIndexerAction createAction( String strIdDocument, String strType, int nIdTask, Plugin plugin )
     {
         SolrIndexerAction action = new SolrIndexerAction( );
         action.setIdDocument( strIdDocument );
         action.setIdPortlet( -1 );
-        action.setIdTask( IndexerAction.TASK_MODIFY );
+        action.setIdTask( nIdTask );
         action.setTypeResource( strType );
 
         return SolrIndexerActionHome.findByPrimaryKey( SolrIndexerActionHome.create( action, plugin ), plugin );
@@ -129,38 +137,58 @@ public class SolrPageActionsTest extends LuteceTestCase
     }
 
     /**
-     * Of the identical actions of a resource, only the last one is left. Another task or another resource is not a repetition, and the actions without
-     * indexer stay.
+     * Of the actions of a resource, the last sending (creation or modification) and the last deletion are left, in their order. Another resource is not a
+     * repetition, and the actions without indexer stay.
      */
     @Test
     public void testRepeatedActionsAreDoneOnce( )
     {
         Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
-        String strType = SolrIndexerService.getIndexers( ).stream( ).flatMap( indexer -> indexer.getResourcesName( ).stream( ) )
-                .filter( type -> !SolrIndexerService.isProcessedByModule( type ) ).findFirst( ).orElseThrow( );
-        SolrIndexerAction first = createAction( "5", strType, plugin );
-        SolrIndexerAction otherResource = createAction( "6", strType, plugin );
-        SolrIndexerAction last = createAction( "5", strType, plugin );
+        SolrIndexerAction creation = createAction( "5", TYPE, IndexerAction.TASK_CREATE, plugin );
+        SolrIndexerAction otherResource = createAction( "6", TYPE, IndexerAction.TASK_CREATE, plugin );
+        SolrIndexerAction change = createAction( "5", TYPE, IndexerAction.TASK_MODIFY, plugin );
         SolrIndexerAction unknown1 = createAction( "5", TYPE_WITHOUT_INDEXER, plugin );
         SolrIndexerAction unknown2 = createAction( "5", TYPE_WITHOUT_INDEXER, plugin );
-        SolrIndexerAction deletion = createAction( "5", strType, plugin );
-        deletion.setIdTask( IndexerAction.TASK_DELETE );
+        SolrIndexerAction deletion = createAction( "5", TYPE, IndexerAction.TASK_DELETE, plugin );
+        List<SolrIndexerAction> listActions = List.of( creation, otherResource, change, unknown1, unknown2, deletion );
         StringBuilder sbLogs = new StringBuilder( );
 
         try
         {
-            List<SolrIndexerAction> listLeft = SolrIndexerService
-                    .removeRepeatedActions( List.of( first, otherResource, last, unknown1, unknown2, deletion ), plugin, sbLogs );
-
-            assertEquals( List.of( otherResource, last, unknown1, unknown2, deletion ), listLeft );
-            assertNull( SolrIndexerActionHome.findByPrimaryKey( first.getIdAction( ), plugin ) );
-            assertNotNull( SolrIndexerActionHome.findByPrimaryKey( last.getIdAction( ), plugin ) );
+            assertEquals( List.of( otherResource, change, unknown1, unknown2, deletion ),
+                    SolrIndexerService.removeRepeatedActions( listActions, plugin, sbLogs ) );
+            assertNull( SolrIndexerActionHome.findByPrimaryKey( creation.getIdAction( ), plugin ) );
+            assertNotNull( SolrIndexerActionHome.findByPrimaryKey( change.getIdAction( ), plugin ) );
             assertTrue( sbLogs.toString( ).startsWith( "1 repeated action(s) removed" ) );
         }
         finally
         {
-            List.of( first, otherResource, last, unknown1, unknown2, deletion )
-                    .forEach( action -> SolrIndexerActionHome.remove( action.getIdAction( ), plugin ) );
+            SolrIndexerService.removeActions( listActions, plugin );
+        }
+    }
+
+    /**
+     * The last task asked is the last one done: a resource created, deleted then modified ends indexed, a resource deleted last ends removed.
+     */
+    @Test
+    public void testLastTaskIsTheLastOneDone( )
+    {
+        Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
+        SolrIndexerAction creation = createAction( "7", TYPE, IndexerAction.TASK_CREATE, plugin );
+        SolrIndexerAction deletion = createAction( "7", TYPE, IndexerAction.TASK_DELETE, plugin );
+        SolrIndexerAction change = createAction( "7", TYPE, IndexerAction.TASK_MODIFY, plugin );
+        SolrIndexerAction lastDeletion = createAction( "7", TYPE, IndexerAction.TASK_DELETE, plugin );
+
+        try
+        {
+            assertEquals( List.of( deletion, change ),
+                    SolrIndexerService.removeRepeatedActions( List.of( creation, deletion, change ), plugin, new StringBuilder( ) ) );
+            assertEquals( List.of( change, lastDeletion ),
+                    SolrIndexerService.removeRepeatedActions( List.of( deletion, change, lastDeletion ), plugin, new StringBuilder( ) ) );
+        }
+        finally
+        {
+            SolrIndexerService.removeActions( List.of( creation, deletion, change, lastDeletion ), plugin );
         }
     }
 }

@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.function.Predicate;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -100,6 +101,7 @@ public final class SolrIndexerService
     private static final String LOG_ERROR = " - ERROR : ";
     private static final String LOG_END_OF_LINE = "\r\n";
     private static final String PROPERTY_COMMIT_SIZE = "solr.indexer.commit.size";
+    private static final int DEFAULT_COMMIT_SIZE = 10000;
 
     /**
      * Empty private constructor
@@ -539,7 +541,7 @@ public final class SolrIndexerService
     }
 
     /**
-     * Removes the actions that a full indexing has done. The ones created while it ran stay : their resource may have been read before the change.
+     * Removes the actions that an indexing has done. The ones created while it ran stay : their resource may have been read before the change.
      *
      * @param actions
      *            the actions read before the indexing
@@ -565,12 +567,8 @@ public final class SolrIndexerService
         List<SolrIndexerAction> actions = removeRepeatedActions(
                 removePageActions( SolrIndexerActionHome.getList( plugin ), plugin, sbLogs ), plugin, sbLogs );
 
-        for ( SolrIndexerAction action : actions )
-        {
-            checkpoint( run );
-            processIndexingAction( action, strWebappNameEscaped, sbLogs );
-        }
-        checkpoint( run );
+        processByGroup( actions, AppPropertiesService.getPropertyInt( PROPERTY_COMMIT_SIZE, DEFAULT_COMMIT_SIZE ),
+                action -> processIndexingAction( action, strWebappNameEscaped, sbLogs ), SolrIndexerService::commit, ( ) -> checkpoint( run ), plugin );
 
         // reindexing all pages.
         getSolrServer( ).deleteByQuery( SearchItem.FIELD_TYPE + ":" + PARAM_TYPE_PAGE + " AND " + SearchItem.FIELD_UID + ":" + strWebappNameEscaped
@@ -585,6 +583,74 @@ public final class SolrIndexerService
                 break;
             }
         }
+    }
+
+    /**
+     * The commit of a group of actions
+     */
+    @FunctionalInterface
+    interface GroupCommit
+    {
+        /**
+         * Commits what was sent to Solr
+         *
+         * @throws SolrServerException
+         *             if Solr does not answer
+         * @throws IOException
+         *             if Solr does not answer
+         */
+        void commit( ) throws SolrServerException, IOException;
+    }
+
+    /**
+     * Processes the actions of the incremental indexing, with one commit for a group of actions. The actions of a group leave the table after the commit
+     * that covers them, if the run still holds the lock: when the commit fails or the lock is lost, the run stops and they stay, to be done again by the
+     * next one. An action that is not done stays too, without preventing the others of its group from leaving.
+     *
+     * @param actions
+     *            the actions
+     * @param nCommitSize
+     *            the number of actions of a group
+     * @param processing
+     *            sends the document or the removal of an action, without commit, and tells whether it is done
+     * @param commit
+     *            the commit
+     * @param checkpoint
+     *            renews the lock, and throws an exception when it is lost
+     * @param plugin
+     *            the plugin
+     * @throws SolrServerException
+     *             if Solr does not answer to a commit
+     * @throws IOException
+     *             if Solr does not answer to a commit
+     */
+    static void processByGroup( List<SolrIndexerAction> actions, int nCommitSize, Predicate<SolrIndexerAction> processing, GroupCommit commit,
+            Runnable checkpoint, Plugin plugin ) throws SolrServerException, IOException
+    {
+        List<SolrIndexerAction> listDone = new ArrayList<>( );
+        int nCount = 0;
+
+        for ( SolrIndexerAction action : actions )
+        {
+            checkpoint.run( );
+            if ( processing.test( action ) )
+            {
+                listDone.add( action );
+            }
+            nCount++;
+
+            if ( nCount % Math.max( nCommitSize, 1 ) == 0 || nCount == actions.size( ) )
+            {
+                if ( !listDone.isEmpty( ) )
+                {
+                    commit.commit( );
+                }
+                checkpoint.run( );
+                removeActions( listDone, plugin );
+                listDone.clear( );
+            }
+        }
+        checkpoint.run( );
     }
 
     /**
@@ -628,8 +694,10 @@ public final class SolrIndexerService
 
     /**
      * Keeps the last action of each group of identical ones (same resource, same task), and removes the others: a resource changed several times since the
-     * last indexing is read and sent once. The action kept leaves the table when it is done, and an action created meanwhile is not in the list: no change
-     * is lost. The actions without indexer and the ones that a module processes itself are not touched.
+     * last indexing is read and sent once. A creation and a modification are the same task: both send the resource as it is now. A deletion is another one:
+     * the last deletion and the last sending of a resource are kept in their order, so the last task asked is the last one done. The action kept leaves the
+     * table when it is done, and an action created meanwhile is not in the list: no change is lost. The actions without indexer and the ones that a module
+     * processes itself are not touched.
      *
      * @param actions
      *            the actions of the incremental indexing
@@ -673,13 +741,22 @@ public final class SolrIndexerService
 
     private static List<Object> actionKey( SolrIndexerAction action )
     {
-        return Arrays.asList( action.getTypeResource( ), action.getIdDocument( ), action.getIdPortlet( ), action.getIdTask( ) );
+        return Arrays.asList( action.getTypeResource( ), action.getIdDocument( ), action.getIdPortlet( ), action.getIdTask( ) == IndexerAction.TASK_DELETE );
     }
 
-    private static void processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped, StringBuilder sbLogs )
+    /**
+     * Sends the document or the removal of an action to Solr, without commit
+     *
+     * @param action
+     *            the action
+     * @param strWebappNameEscaped
+     *            the name of the site, prefix of the documents
+     * @param sbLogs
+     *            the journal of the indexing
+     * @return true if the action is done and leaves the table after the commit, false if it stays: error, no indexer or processed by a module
+     */
+    private static boolean processIndexingAction( SolrIndexerAction action, String strWebappNameEscaped, StringBuilder sbLogs )
     {
-        Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
-
         // catch any exception coming from an indexer to prevent global indexation to fail
         try
         {
@@ -687,7 +764,7 @@ public final class SolrIndexerService
 
             if ( indexer == null && isProcessedByModule( action.getTypeResource( ) ) )
             {
-                return;
+                return false;
             }
 
             if ( indexer == null )
@@ -699,7 +776,7 @@ public final class SolrIndexerService
                         "No Solr indexer for the resources of type " + action.getTypeResource( ) + ", their actions stay in the queue",
                         new NoSuchElementException( action.getTypeResource( ) ) );
 
-                return;
+                return false;
             }
 
             if ( action.getIdTask( ) == IndexerAction.TASK_DELETE )
@@ -737,7 +814,7 @@ public final class SolrIndexerService
                 }
             }
 
-            SolrIndexerActionHome.remove( action.getIdAction( ), plugin );
+            return true;
         }
         catch( Exception e )
         {
@@ -749,6 +826,8 @@ public final class SolrIndexerService
                     .append( ( e.getCause( ) != null ) ? ( " : " + e.getCause( ).getMessage( ) ) : SolrConstants.CONSTANT_EMPTY_STRING );
             sbLogs.append( LOG_END_OF_LINE );
             logIndexingError( e, "indexer " + action.getIndexerName( ) + ", document " + action.getIdDocument( ) );
+
+            return false;
         }
     }
 
@@ -768,8 +847,6 @@ public final class SolrIndexerService
                 }
 
             getSolrServer( ).add( solrItem2SolrInputDocument( item ) );
-            commit( );
-            heartbeat( );
 
             sbLogs.append( item.getType( ) );
             sbLogs.append( " #" );
