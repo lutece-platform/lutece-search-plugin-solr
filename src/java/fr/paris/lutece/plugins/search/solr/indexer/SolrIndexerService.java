@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -139,20 +140,25 @@ public final class SolrIndexerService
     {
         try
         {
-            sbLogs.append( "Indexing " );
-            sbLogs.append( solrItem.getType( ) );
-            sbLogs.append( " #" );
-            sbLogs.append( solrItem.getUid( ) );
-            sbLogs.append( " - " );
-            sbLogs.append( solrItem.getTitle( ) );
-            SolrInputDocument solrInputDocument = solrItem2SolrInputDocument( solrItem );
-            getSolrServer( ).add( solrInputDocument );
-            sbLogs.append( "\r\n" );
+            add( solrItem, sbLogs );
         }
         catch( Exception e )
         {
             printIndexMessage( e, sbLogs );
         }
+    }
+
+    private static void add( SolrItem solrItem, StringBuilder sbLogs ) throws SolrServerException, IOException
+    {
+        sbLogs.append( "Indexing " );
+        sbLogs.append( solrItem.getType( ) );
+        sbLogs.append( " #" );
+        sbLogs.append( solrItem.getUid( ) );
+        sbLogs.append( " - " );
+        sbLogs.append( solrItem.getTitle( ) );
+        SolrInputDocument solrInputDocument = solrItem2SolrInputDocument( solrItem );
+        getSolrServer( ).add( solrInputDocument );
+        sbLogs.append( "\r\n" );
     }
 
     /**
@@ -239,6 +245,54 @@ public final class SolrIndexerService
         catch( Exception e )
         {
             printIndexMessage( e, sbLogs );
+        }
+    }
+
+    /**
+     * Index a collection of documents, for a caller that has to know whether it succeeded : contrary to {@link #write(Collection, StringBuilder)}, the error
+     * is thrown and is not written in the log. A document refused by Solr does not prevent the next ones from being indexed, the first refusal is thrown at
+     * the end.
+     *
+     * @param solrItems
+     *            The items
+     * @param sbLogs
+     *            StringBuilder to write to
+     * @throws SolrServerException
+     *             if Solr does not answer
+     * @throws IOException
+     *             if Solr does not answer
+     */
+    public static void writeOrFail( Collection<SolrItem> solrItems, StringBuilder sbLogs ) throws SolrServerException, IOException
+    {
+        int nCommitSize = Integer.parseInt( AppPropertiesService.getProperty( PROPERTY_COMMIT_SIZE ) );
+        int nCount = 0;
+        RuntimeException refusal = null;
+        provideExternalFields( solrItems );
+
+        for ( SolrItem solrItem : solrItems )
+        {
+            nCount++;
+            try
+            {
+                add( solrItem, sbLogs );
+            }
+            catch( RuntimeException e )
+            {
+                sbLogs.append( LOG_ERROR ).append( e.getMessage( ) ).append( LOG_END_OF_LINE );
+                refusal = refusal == null ? e : refusal;
+            }
+            if ( nCount % nCommitSize == 0 )
+            {
+                commit( );
+                heartbeat( );
+            }
+        }
+        commit( );
+        heartbeat( );
+
+        if ( refusal != null )
+        {
+            throw refusal;
         }
     }
 
@@ -432,6 +486,9 @@ public final class SolrIndexerService
 
         sbLogs.append( "\r\nIndexing all contents ...\r\n" );
 
+        // the actions of the changes made before the indexing : it does them all
+        Collection<SolrIndexerAction> listDone = SolrIndexerActionHome.getList( plugin );
+
         // Remove all indexed values of this site
         getSolrServer( ).deleteByQuery( SearchItem.FIELD_UID + ":" + strWebappNameEscaped + SolrConstants.CONSTANT_UNDERSCORE + SolrConstants.CONSTANT_WILDCARD );
 
@@ -461,9 +518,25 @@ public final class SolrIndexerService
             }
         }
 
-        // Remove all actions of the database, unless another run took the lock meanwhile
+        // Remove these actions, unless another run took the lock meanwhile
         checkpoint( run );
-        SolrIndexerActionHome.removeAll( plugin );
+        removeActions( listDone, plugin );
+    }
+
+    /**
+     * Removes the actions that a full indexing has done. The ones created while it ran stay : their resource may have been read before the change.
+     *
+     * @param actions
+     *            the actions read before the indexing
+     * @param plugin
+     *            the plugin
+     */
+    static void removeActions( Collection<SolrIndexerAction> actions, Plugin plugin )
+    {
+        for ( SolrIndexerAction action : actions )
+        {
+            SolrIndexerActionHome.remove( action.getIdAction( ), plugin );
+        }
     }
 
     private static void processIncrementalIndexing( SolrIndexingRun run, String strWebappNameEscaped ) throws SolrServerException, IOException
@@ -546,11 +619,19 @@ public final class SolrIndexerService
         {
             SolrIndexer indexer = findSolrIndexer( action.getTypeResource( ) );
 
+            if ( indexer == null && isProcessedByModule( action.getTypeResource( ) ) )
+            {
+                return;
+            }
+
             if ( indexer == null )
             {
                 sbLogs.append( LOG_ERROR );
                 sbLogs.append( " No indexer found for the resource name : " ).append( action.getTypeResource( ) );
                 sbLogs.append( LOG_END_OF_LINE );
+                OUTAGES.warnWithoutException( "solr.noIndexer." + action.getTypeResource( ),
+                        "No Solr indexer for the resources of type " + action.getTypeResource( ) + ", their actions stay in the queue",
+                        new NoSuchElementException( action.getTypeResource( ) ) );
 
                 return;
             }
@@ -601,6 +682,7 @@ public final class SolrIndexerService
             sbLogs.append( e.getMessage( ) )
                     .append( ( e.getCause( ) != null ) ? ( " : " + e.getCause( ).getMessage( ) ) : SolrConstants.CONSTANT_EMPTY_STRING );
             sbLogs.append( LOG_END_OF_LINE );
+            logIndexingError( e );
         }
     }
 
@@ -761,6 +843,11 @@ public final class SolrIndexerService
      *            the name of the resource to index
      * @return the indexer of the resource
      */
+    static boolean isProcessedByModule( String strType )
+    {
+        return INDEXERS.stream( ).anyMatch( indexer -> indexer.getTypesProcessedByModule( ).contains( strType ) );
+    }
+
     private static SolrIndexer findSolrIndexer( String strResourceName )
     {
         for ( SolrIndexer indexer : INDEXERS )

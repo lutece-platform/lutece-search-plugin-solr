@@ -95,6 +95,28 @@ public class SolrPageActionsTest extends LuteceTestCase
     }
 
     /**
+     * A full indexing keeps the actions created while it runs.
+     */
+    @Test
+    public void testActionCreatedDuringAFullIndexingStays( )
+    {
+        Plugin plugin = PluginService.getPlugin( SolrPlugin.PLUGIN_NAME );
+        SolrIndexerAction before = createAction( "4", TYPE_WITHOUT_INDEXER, plugin );
+        SolrIndexerAction during = createAction( "4", TYPE_WITHOUT_INDEXER, plugin );
+
+        try
+        {
+            SolrIndexerService.removeActions( List.of( before ), plugin );
+            assertNull( SolrIndexerActionHome.findByPrimaryKey( before.getIdAction( ), plugin ) );
+            assertNotNull( SolrIndexerActionHome.findByPrimaryKey( during.getIdAction( ), plugin ) );
+        }
+        finally
+        {
+            SolrIndexerActionHome.remove( during.getIdAction( ), plugin );
+        }
+    }
+
+    /**
      * Without action on a page, nothing is written in the journal.
      */
     @Test

@@ -104,6 +104,16 @@ public interface SolrIndexer
     List<String> getResourcesName( );
 
     /**
+     * Returns the types of the actions that the module of this indexer keeps in the queue and processes by itself : the incremental indexing leaves them there
+     *
+     * @return the types, empty by default
+     */
+    default List<String> getTypesProcessedByModule( )
+    {
+        return List.of( );
+    }
+
+    /**
      * Return the uid of a resource
      * 
      * @param strResourceId
