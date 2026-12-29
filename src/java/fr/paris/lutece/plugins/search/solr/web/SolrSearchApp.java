@@ -294,7 +294,7 @@ public class SolrSearchApp extends MVCApplication
         }
         catch( JsonProcessingException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            LOGGER.error( "The result of the search cannot be written in JSON", e );
 
             return responseJSON( EMPTY_SUGGEST_JSON );
         }

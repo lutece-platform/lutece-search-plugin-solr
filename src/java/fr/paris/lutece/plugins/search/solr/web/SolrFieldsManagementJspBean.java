@@ -184,7 +184,7 @@ public class SolrFieldsManagementJspBean extends PluginAdminPageJspBean
         }
         catch( UnsupportedEncodingException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            LOGGER.error( "The label and the description of a Solr field cannot be read", e );
         }
 
         field.setIsFacet( request.getParameter( "isfacet" ) != null );
@@ -210,7 +210,7 @@ public class SolrFieldsManagementJspBean extends PluginAdminPageJspBean
         }
         catch( UnsupportedEncodingException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            LOGGER.error( "The label and the description of a Solr field cannot be read", e );
         }
 
         field.setIsFacet( request.getParameter( "isfacet" ) != null );

@@ -198,7 +198,7 @@ public final class SolrUtil
         }
         catch( UnsupportedEncodingException e )
         {
-            LOGGER.error( e.getMessage( ), e );
+            LOGGER.error( "The encoding of Solr is not supported", e );
 
             if ( request != null )
             {
